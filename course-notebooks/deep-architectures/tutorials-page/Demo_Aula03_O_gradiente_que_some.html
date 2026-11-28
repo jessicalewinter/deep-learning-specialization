@@ -1,0 +1,471 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>O gradiente que some</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Source+Sans+3:wght@400;600&display=swap">
+<style>
+/* Três abas: a regra da cadeia, sinal e gradiente por camada (rede calculada ao vivo), mais fundo pior (curvas medidas) */
+:root {
+  --bg: #f7f5f5; --surface: #ffffff; --ink: #1f1a1b; --muted: #655c5e; --line: #e3dcde;
+  --accent: #db1e2f; --accent-soft: #fbe3e5; --on-accent: #ffffff; --neg: #1d6b86; --neg-soft: #e2f0f5;
+  --c1: #3c78d8; --c2: #6aa84f; --c3: #e69138; --c4: #8e7cc3; --ok: #3f8a3a; --ok-soft: #e6f2e4;
+  --font-display: "Barlow Semi Condensed", "Arial Narrow", Arial, sans-serif;
+  --font-body: "Source Sans 3", "Segoe UI", Arial, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+  --radius: 10px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #131011; --surface: #1c1819; --ink: #f2eded; --muted: #a89ea0; --line: #352e30;
+    --accent: #ff5465; --accent-soft: #3b1c20; --on-accent: #1a0a0c; --neg: #58b8d8; --neg-soft: #15303a;
+    --c1: #6f9fe8; --c2: #8cc46f; --c3: #f0a95e; --c4: #ab9cdb; --ok: #7cc474; --ok-soft: #1c3320; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #131011; --surface: #1c1819; --ink: #f2eded; --muted: #a89ea0; --line: #352e30;
+  --accent: #ff5465; --accent-soft: #3b1c20; --on-accent: #1a0a0c; --neg: #58b8d8; --neg-soft: #15303a;
+  --c1: #6f9fe8; --c2: #8cc46f; --c3: #f0a95e; --c4: #ab9cdb; --ok: #7cc474; --ok-soft: #1c3320; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 16px; line-height: 1.5; margin: 0; }
+.wrap { max-width: 1120px; margin: 0 auto; padding-block: 28px 48px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 24px; }
+header { display: grid; gap: 6px; }
+.eyebrow { font-size: 12.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.eyebrow b { color: var(--accent); font-weight: 600; }
+h1 { font-family: var(--font-display); font-weight: 700; font-size: clamp(34px, 6vw, 52px); line-height: 1.02; margin: 0; text-wrap: balance; }
+.lede { margin: 0; color: var(--muted); max-width: 66ch; }
+h2 { font-family: var(--font-display); font-weight: 600; font-size: 24px; margin: 0; line-height: 1.15; text-wrap: balance; }
+h3 { font-family: var(--font-display); font-weight: 600; font-size: 18px; margin: 0; letter-spacing: .01em; }
+p { margin: 0; }
+.tabs { display: flex; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--line); padding-bottom: 12px; }
+.tab { font: 600 15px/1 var(--font-body); color: var(--ink); background: transparent; border: 1px solid var(--line); border-radius: 999px; padding: 10px 16px; cursor: pointer; display: inline-flex; gap: 8px; align-items: center; }
+.tab .n { font-family: var(--font-mono); font-size: 12px; color: var(--muted); }
+.tab[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.tab[aria-selected="true"] .n { color: var(--on-accent); }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.panel { display: grid; gap: 18px; }
+.intro { display: grid; gap: 6px; max-width: 76ch; }
+.intro p { color: var(--muted); }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; display: grid; gap: 12px; min-width: 0; align-content: start; }
+.cap { font-size: 14px; color: var(--muted); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { font: 600 13.5px/1 var(--font-body); padding: 8px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); cursor: pointer; }
+.chip[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.chip .sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.btn { font: 600 14.5px/1 var(--font-body); padding: 11px 16px; border-radius: 8px; border: 1px solid var(--accent); background: transparent; color: var(--accent); cursor: pointer; justify-self: start; }
+.controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px 18px; align-items: end; }
+.field { display: grid; gap: 6px; }
+.field label { font-size: 14px; font-weight: 600; display: flex; justify-content: space-between; gap: 8px; }
+.field output { font-family: var(--font-mono); font-weight: 500; color: var(--accent); font-variant-numeric: tabular-nums; }
+input[type="range"] { width: 100%; accent-color: var(--accent); }
+select { font: 500 14px var(--font-body); padding: 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); width: 100%; }
+.duo { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+svg.chart { width: 100%; height: auto; display: block; overflow: visible; }
+svg text { font-family: var(--font-mono); fill: var(--muted); font-size: 11px; }
+.formula { font-family: var(--font-mono); font-size: 15px; font-variant-numeric: tabular-nums; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; overflow-wrap: anywhere; display: grid; gap: 4px; }
+.formula .res { font-size: 22px; font-weight: 500; color: var(--accent); }
+.verdict { font-size: 15px; background: var(--bg); border-left: 4px solid var(--muted); padding: 10px 12px; border-radius: 0 8px 8px 0; }
+.verdict.some { border-color: var(--neg); background: var(--neg-soft); }
+.verdict.explode { border-color: var(--accent); background: var(--accent-soft); }
+.verdict.ok { border-color: var(--ok); background: var(--ok-soft); }
+.big { font-family: var(--font-display); font-weight: 700; font-size: clamp(28px, 4.6vw, 40px); line-height: 1.05; font-variant-numeric: tabular-nums; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+.stat { display: grid; gap: 2px; }
+.stat .lbl { font-size: 13.5px; color: var(--muted); }
+.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.note { font-size: 14px; color: var(--muted); max-width: 84ch; }
+.hgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
+.hcell { display: grid; gap: 2px; }
+.hcell .t { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; font-family: var(--font-mono); }
+.hcell svg { width: 100%; height: 46px; display: block; background: var(--bg); border-radius: 4px; }
+table.res { border-collapse: collapse; font-size: 14px; width: 100%; }
+table.res th, table.res td { border-bottom: 1px solid var(--line); padding: 6px; text-align: right; font-variant-numeric: tabular-nums; }
+table.res th:first-child, table.res td:first-child { text-align: left; }
+table.res td { font-family: var(--font-mono); }
+sup { font-size: 70%; line-height: 0; }
+footer { font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 14px; }
+@media (max-width: 860px) { .duo { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+
+
+<div class="wrap">
+  <header>
+    <div class="eyebrow"><b>Aula 3</b> · Arquiteturas Profundas e Representação de Dados · CIn.AI</div>
+    <h1>O gradiente que some</h1>
+    <p class="lede">Três experimentos sobre o que acontece com o sinal e com o gradiente quando a rede fica funda, e por que mais camadas, sem cuidado, pioram o treino.</p>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="Experimentos">
+    <button class="tab" role="tab" id="tab-cadeia" aria-controls="cadeia" aria-selected="true"><span class="n">1</span>A regra da cadeia</button>
+    <button class="tab" role="tab" id="tab-sinal" aria-controls="sinal" aria-selected="false"><span class="n">2</span>Sinal e gradiente</button>
+    <button class="tab" role="tab" id="tab-degradacao" aria-controls="degradacao" aria-selected="false"><span class="n">3</span>Mais fundo, pior</button>
+  </nav>
+
+  <!-- ABA 1 · A REGRA DA CADEIA -->
+  <section class="panel" id="cadeia" role="tabpanel" aria-labelledby="tab-cadeia">
+    <div class="intro">
+      <h2>O gradiente da primeira camada é um produto de muitos fatores</h2>
+      <p>No backprop, o gradiente sai da perda e volta camada por camada. Cada camada multiplica o que recebe por um fator: a derivada da ativação vezes o tamanho dos pesos. Com o mesmo fator em todas, a camada 1 recebe esse fator elevado ao número de camadas.</p>
+    </div>
+    <div class="chips" id="cPresets">
+      <button class="chip" data-f="0.25" data-l="20">Sigmoide: 0,25</button>
+      <button class="chip" data-f="0.9" data-l="50">Quase 1: 0,9</button>
+      <button class="chip" data-f="1" data-l="50">Exatamente 1</button>
+      <button class="chip" data-f="1.1" data-l="50">Um pouco mais: 1,1</button>
+      <button class="chip" data-f="1.5" data-l="30">Pesos grandes: 1,5</button>
+    </div>
+    <div class="card controls">
+      <div class="field"><label for="cF">Fator por camada <output id="oF"></output></label><input type="range" id="cF" min="0.1" max="2" step="0.01"></div>
+      <div class="field"><label for="cL">Número de camadas <output id="oL"></output></label><input type="range" id="cL" min="2" max="60" step="1"></div>
+    </div>
+    <div class="duo">
+      <div class="card">
+        <h3>Tamanho do gradiente que chega em cada camada</h3>
+        <svg class="chart" id="cSvg" viewBox="0 0 560 300" role="img" aria-label="Barras com o tamanho do gradiente por camada, em escala logarítmica"></svg>
+        <p class="cap">Escala logarítmica: cada linha vale 10 vezes a de baixo. A última camada recebe 1. Faixa verde: de 0,01 a 100, onde o treino ainda anda.</p>
+      </div>
+      <div class="card">
+        <div class="formula" id="cFormula"></div>
+        <div class="verdict" id="cVerdict"></div>
+        <h3>De onde vem o fator</h3>
+        <svg class="chart" id="dSvg" viewBox="0 0 400 190" role="img" aria-label="Derivadas da sigmoide, da tanh e da ReLU"></svg>
+        <p class="cap">Derivada de cada ativação. A da sigmoide nunca passa de 0,25; a da tanh chega a 1 só no zero; a da ReLU é 1 para entradas positivas e 0 para negativas.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ABA 2 · SINAL E GRADIENTE -->
+  <section class="panel" id="sinal" role="tabpanel" aria-labelledby="tab-sinal" hidden>
+    <div class="intro">
+      <h2>Para a frente, o sinal; para trás, o gradiente</h2>
+      <p>Uma rede densa com 128 neurônios por camada recebe 100 exemplos, cada um com 128 números aleatórios (média 0, desvio 1), e tudo é calculado aqui, no navegador. À esquerda, as ativações de cada camada. À direita, o tamanho do gradiente dos pesos de cada camada.</p>
+    </div>
+    <div class="chips" id="sPresets">
+      <button class="chip" data-a="tanh" data-i="pequena">tanh, pesos pequenos</button>
+      <button class="chip" data-a="tanh" data-i="grande">tanh, pesos grandes</button>
+      <button class="chip" data-a="tanh" data-i="xavier">tanh + Xavier</button>
+      <button class="chip" data-a="sigmoide" data-i="xavier">Sigmoide + Xavier</button>
+      <button class="chip" data-a="relu" data-i="xavier">ReLU + Xavier</button>
+      <button class="chip" data-a="relu" data-i="he">ReLU + He</button>
+      <button class="chip" data-a="relu" data-i="padrao">ReLU + padrão do PyTorch</button>
+    </div>
+    <div class="card controls">
+      <div class="field"><label for="sL">Camadas <output id="oSL"></output></label><input type="range" id="sL" min="2" max="30" step="1"></div>
+      <div class="field"><label for="sA">Ativação</label>
+        <select id="sA"><option value="sigmoide">Sigmoide</option><option value="tanh">tanh</option><option value="relu">ReLU</option></select></div>
+      <div class="field"><label for="sI">Inicialização dos pesos</label>
+        <select id="sI">
+          <option value="pequena">Pequena: desvio 0,01</option>
+          <option value="grande">Grande: desvio 1</option>
+          <option value="xavier">Xavier: desvio 1/√n</option>
+          <option value="he">He: desvio √(2/n)</option>
+          <option value="padrao">Padrão do PyTorch: uniforme ±1/√n</option>
+        </select></div>
+      <button class="btn" id="sRe">Sortear pesos de novo</button>
+    </div>
+    <div class="stats card">
+      <div class="stat"><span class="lbl">Desvio das ativações na última camada</span><span class="big mono" id="sStd"></span></div>
+      <div class="stat"><span class="lbl">Gradiente da camada 1 ÷ gradiente da última</span><span class="big mono" id="sRatio"></span></div>
+      <div class="verdict" id="sVerdict"></div>
+    </div>
+    <div class="duo">
+      <div class="card">
+        <h3>Ativações por camada (para a frente)</h3>
+        <div class="hgrid" id="sHist"></div>
+        <p class="cap">Cada quadro é o histograma das ativações de uma camada, com o desvio padrão. Tudo encostado no zero: o sinal sumiu. Tudo nas pontas: a ativação saturou.</p>
+      </div>
+      <div class="card">
+        <h3>Tamanho do gradiente dos pesos (para trás)</h3>
+        <svg class="chart" id="sSvg" viewBox="0 0 460 300" role="img" aria-label="Norma do gradiente dos pesos por camada, em escala logarítmica"></svg>
+        <p class="cap">Norma do gradiente dos pesos de cada camada, em escala logarítmica. Faixa verde: de 0,0001 a 10, o tamanho típico quando a rede treina. Azul: minúsculo ou muito menor que o da última camada. Vermelho: grande demais.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ABA 3 · MAIS FUNDO, PIOR -->
+  <section class="panel" id="degradacao" role="tabpanel" aria-labelledby="tab-degradacao" hidden>
+    <div class="intro">
+      <h2>Mais camadas, perda de treino maior</h2>
+      <p>CNNs "planas", sem atalhos e sem BatchNorm, no formato da ResNet para o CIFAR-10 (3 estágios de 16, 32 e 64 filtros). Todas com inicialização He, Adam e 12 épocas em 8 mil imagens do CIFAR-10. Os números foram medidos na preparação da aula.</p>
+    </div>
+    <div class="chips" id="gSeries"></div>
+    <div class="duo">
+      <div class="card">
+        <h3>Perda no treino ao longo dos passos</h3>
+        <svg class="chart" id="gSvg" viewBox="0 0 560 320" role="img" aria-label="Curvas da perda de treino por profundidade"></svg>
+        <p class="cap">Média móvel a cada 25 passos. A linha tracejada é a perda de "não sei nada": ln 10 ≈ 2,30, o mesmo que chutar entre as 10 classes.</p>
+      </div>
+      <div class="card">
+        <h3>No fim do treino</h3>
+        <table class="res" id="gTab"></table>
+        <div class="verdict ok" id="gConstr"></div>
+      </div>
+    </div>
+  </section>
+
+  <footer>Especialização em Deep Learning · CIn.AI · Centro de Informática, UFPE · Demo da aula 3 · Arquiteturas Profundas e Representação de Dados</footer>
+</div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const NS = 'http://www.w3.org/2000/svg';
+  const nf = (d) => new Intl.NumberFormat('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
+  const SUP = { '-': '⁻', '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹' };
+  // número em notação científica legível: 3,6 × 10⁻¹²
+  function sci(x, html) {
+    if (!isFinite(x)) return 'infinito';
+    if (x === 0) return '0';
+    const ax = Math.abs(x);
+    if (ax >= 0.01 && ax < 10000) return nf(ax >= 100 ? 0 : ax >= 1 ? 2 : 3).format(x);
+    const e = Math.floor(Math.log10(ax)); const m = x / Math.pow(10, e);
+    const ms = nf(1).format(m);
+    const es = html ? '<sup>' + String(e).replace('-', '−') + '</sup>' : String(e).split('').map(c => SUP[c]).join('');
+    return (ms === '1,0' ? '' : ms + ' × ') + '10' + es;
+  }
+  function el(tag, attrs, parent, text) {
+    const e = document.createElementNS(NS, tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    if (text !== undefined) e.textContent = text;
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  let T = {};
+  function tokens() {
+    const cs = getComputedStyle(document.documentElement);
+    ['ink', 'muted', 'line', 'accent', 'neg', 'ok', 'c1', 'c2', 'c3', 'c4', 'bg', 'surface', 'ok-soft'].forEach(k => T[k] = cs.getPropertyValue('--' + k).trim());
+  }
+  // eixo y logarítmico com rótulos 10^k
+  function logAxis(svg, x0, x1, y0, y1, emin, emax, step) {
+    const ys = (e) => y1 - (e - emin) / (emax - emin) * (y1 - y0);
+    for (let e = emin; e <= emax; e += step) {
+      el('line', { x1: x0, x2: x1, y1: ys(e), y2: ys(e), stroke: T.line, 'stroke-width': 1 }, svg);
+      const t = el('text', { x: x0 - 6, y: ys(e) + 4, 'text-anchor': 'end' }, svg, '10');
+      const s = el('tspan', { 'baseline-shift': 'super', 'font-size': '8' }, t, String(e).replace('-', '−'));
+    }
+    return ys;
+  }
+
+  /* ---------- ABA 1 ---------- */
+  const C = { f: 0.25, L: 20 };
+  function cApply(f, L) { C.f = f; C.L = L; $('cF').value = f; $('cL').value = L; renderC(); }
+  function renderC() {
+    tokens();
+    const { f, L } = C;
+    $('oF').textContent = nf(2).format(f); $('oL').textContent = L;
+    document.querySelectorAll('#cPresets .chip').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.f === f && +b.dataset.l === L)));
+    const svg = $('cSvg'); svg.replaceChildren();
+    const x0 = 46, x1 = 548, y0 = 14, y1 = 270, emin = -20, emax = 10;
+    // faixa saudável 10^-2 .. 10^2
+    const ys = (e) => y1 - (Math.max(emin, Math.min(emax, e)) - emin) / (emax - emin) * (y1 - y0);
+    el('rect', { x: x0, y: ys(2), width: x1 - x0, height: ys(-2) - ys(2), fill: T['ok-soft'] }, svg);
+    logAxis(svg, x0, x1, y0, y1, emin, emax, 5);
+    const bw = (x1 - x0) / L;
+    for (let l = 1; l <= L; l++) {
+      const g = Math.pow(f, L - l); const e = Math.log10(g);
+      const cor = e < -2 ? T.neg : e > 2 ? T.accent : T.ok;
+      const ytop = ys(e), ybase = ys(0);
+      el('rect', { x: x0 + (l - 1) * bw + bw * 0.15, width: Math.max(1, bw * 0.7), y: Math.min(ytop, ybase), height: Math.max(1, Math.abs(ybase - ytop)), fill: cor, rx: 1.5 }, svg);
+    }
+    el('line', { x1: x0, x2: x1, y1: ys(0), y2: ys(0), stroke: T.ink, 'stroke-width': 1.2 }, svg);
+    const step = L <= 20 ? 1 : L <= 40 ? 5 : 10;
+    for (let l = 1; l <= L; l++) if (l === 1 || l === L || l % step === 0) el('text', { x: x0 + (l - 0.5) * bw, y: y1 + 16, 'text-anchor': 'middle' }, svg, l);
+    el('text', { x: (x0 + x1) / 2, y: y1 + 30, 'text-anchor': 'middle' }, svg, 'camada (a perda fica depois da última)');
+    const g1 = Math.pow(f, L - 1);
+    $('cFormula').innerHTML = `<span>gradiente na camada 1 = fator<sup>${L - 1}</sup></span><span>= ${nf(2).format(f)}<sup>${L - 1}</sup></span><span class="res">= ${sci(g1, true)}</span>`;
+    const v = $('cVerdict');
+    if (g1 < 1e-2) { v.className = 'verdict some'; v.innerHTML = `<b>Some.</b> A camada 1 recebe ${sci(g1, true)} do gradiente da última. Os pesos do começo da rede quase não mudam.`; }
+    else if (g1 > 1e2) { v.className = 'verdict explode'; v.innerHTML = `<b>Explode.</b> A camada 1 recebe ${sci(g1, true)} vezes o gradiente da última. Um passo de treino joga os pesos longe demais.`; }
+    else { v.className = 'verdict ok'; v.innerHTML = `<b>Chega inteiro.</b> Com fator perto de 1, todas as camadas recebem um gradiente do mesmo tamanho.`; }
+  }
+  function renderDeriv() {
+    const svg = $('dSvg'); svg.replaceChildren();
+    const x0 = 34, x1 = 392, y0 = 10, y1 = 160, xs = (x) => x0 + (x + 6) / 12 * (x1 - x0), ys = (y) => y1 - y / 1.1 * (y1 - y0);
+    [0, 0.25, 0.5, 1].forEach(y => { el('line', { x1: x0, x2: x1, y1: ys(y), y2: ys(y), stroke: T.line }, svg); el('text', { x: x0 - 5, y: ys(y) + 4, 'text-anchor': 'end' }, svg, nf(y === 0.25 ? 2 : y === 0.5 ? 1 : 0).format(y)); });
+    [-6, -3, 0, 3, 6].forEach(x => el('text', { x: xs(x), y: y1 + 15, 'text-anchor': 'middle' }, svg, String(x).replace('-', '−')));
+    const sig = (x) => 1 / (1 + Math.exp(-x));
+    const curves = [['sigmoide', (x) => sig(x) * (1 - sig(x)), T.c1], ['tanh', (x) => 1 - Math.tanh(x) ** 2, T.c3], ['ReLU', (x) => x > 0 ? 1 : 0, T.c2]];
+    curves.forEach(([nome, fn, cor], i) => {
+      let d = '';
+      for (let k = 0; k <= 240; k++) { const x = -6 + k * 0.05; d += (k ? 'L' : 'M') + xs(x).toFixed(1) + ',' + ys(fn(x)).toFixed(1); }
+      el('path', { d, fill: 'none', stroke: cor, 'stroke-width': 2.4 - i * 0.3 }, svg);
+      el('rect', { x: x0 + 10 + i * 112, y: y1 + 22, width: 10, height: 10, rx: 2, fill: cor }, svg);
+      el('text', { x: x0 + 25 + i * 112, y: y1 + 31 }, svg, nome);
+    });
+  }
+  $('cF').addEventListener('input', (e) => { C.f = +e.target.value; renderC(); });
+  $('cL').addEventListener('input', (e) => { C.L = +e.target.value; renderC(); });
+  $('cPresets').addEventListener('click', (e) => { const b = e.target.closest('.chip'); if (b) cApply(+b.dataset.f, +b.dataset.l); });
+
+  /* ---------- ABA 2: rede densa calculada no navegador ---------- */
+  const N = 128, B = 100, K = 10;
+  const S = { L: 10, a: 'tanh', i: 'pequena', seed: 7 };
+  function rng(seed) { let a = seed >>> 0; return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  function gauss(r) { let u = 0; while (u === 0) u = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * r()); }
+  const act = { sigmoide: (z) => 1 / (1 + Math.exp(-z)), tanh: Math.tanh, relu: (z) => z > 0 ? z : 0 };
+  const dact = { sigmoide: (z, a) => a * (1 - a), tanh: (z, a) => 1 - a * a, relu: (z) => z > 0 ? 1 : 0 };
+  function simular() {
+    const r = rng(S.seed * 7919 + S.L);
+    const X = new Float32Array(B * N); for (let i = 0; i < X.length; i++) X[i] = gauss(r);
+    const y = new Int32Array(B); for (let b = 0; b < B; b++) y[b] = Math.floor(r() * K);
+    const Ws = [], bs = [];
+    for (let l = 0; l < S.L; l++) {
+      const W = new Float32Array(N * N), bb = new Float32Array(N);
+      if (S.i === 'padrao') { const lim = 1 / Math.sqrt(N); for (let k = 0; k < W.length; k++) W[k] = (2 * r() - 1) * lim; for (let k = 0; k < N; k++) bb[k] = (2 * r() - 1) * lim; }
+      else { const sd = { pequena: 0.01, grande: 1, xavier: Math.sqrt(1 / N), he: Math.sqrt(2 / N) }[S.i]; for (let k = 0; k < W.length; k++) W[k] = gauss(r) * sd; }
+      Ws.push(W); bs.push(bb);
+    }
+    const Wo = new Float32Array(N * K); for (let k = 0; k < Wo.length; k++) Wo[k] = gauss(r) * Math.sqrt(1 / N);
+    // para a frente
+    const Hs = [X], Zs = [], f = act[S.a];
+    for (let l = 0; l < S.L; l++) {
+      const H = Hs[l], W = Ws[l], bb = bs[l], Z = new Float32Array(B * N), A = new Float32Array(B * N);
+      for (let b = 0; b < B; b++) {
+        const hb = b * N;
+        for (let j = 0; j < N; j++) Z[hb + j] = bb[j];
+        for (let i = 0; i < N; i++) { const h = H[hb + i]; if (h === 0) continue; const wi = i * N; for (let j = 0; j < N; j++) Z[hb + j] += h * W[wi + j]; }
+        for (let j = 0; j < N; j++) A[hb + j] = f(Z[hb + j]);
+      }
+      Zs.push(Z); Hs.push(A);
+    }
+    // cabeça linear + entropia cruzada com rótulos sorteados
+    const HL = Hs[S.L]; let dH = new Float32Array(B * N);
+    for (let b = 0; b < B; b++) {
+      const o = new Float64Array(K); for (let k = 0; k < K; k++) { let s = 0; for (let i = 0; i < N; i++) s += HL[b * N + i] * Wo[i * K + k]; o[k] = s; }
+      const m = Math.max(...o); let se = 0; for (let k = 0; k < K; k++) { o[k] = Math.exp(o[k] - m); se += o[k]; }
+      for (let k = 0; k < K; k++) { const g = (o[k] / se - (k === y[b] ? 1 : 0)) / B; for (let i = 0; i < N; i++) dH[b * N + i] += g * Wo[i * K + k]; }
+    }
+    // para trás
+    const gnorm = new Array(S.L).fill(0), df = dact[S.a];
+    for (let l = S.L - 1; l >= 0; l--) {
+      const Z = Zs[l], A = Hs[l + 1], H = Hs[l], W = Ws[l], dZ = new Float32Array(B * N);
+      for (let k = 0; k < dZ.length; k++) dZ[k] = dH[k] * df(Z[k], A[k]);
+      const dW = new Float64Array(N * N);
+      for (let b = 0; b < B; b++) { const hb = b * N; for (let i = 0; i < N; i++) { const h = H[hb + i]; if (h === 0) continue; const wi = i * N; for (let j = 0; j < N; j++) dW[wi + j] += h * dZ[hb + j]; } }
+      let s = 0; for (let k = 0; k < dW.length; k++) s += dW[k] * dW[k]; gnorm[l] = Math.sqrt(s);
+      if (l > 0) { const nd = new Float32Array(B * N); for (let b = 0; b < B; b++) { const hb = b * N; for (let i = 0; i < N; i++) { let s2 = 0; const wi = i * N; for (let j = 0; j < N; j++) s2 += dZ[hb + j] * W[wi + j]; nd[hb + i] = s2; } } dH = nd; }
+    }
+    const stds = Hs.slice(1).map(A => { let m = 0; for (const v of A) m += v; m /= A.length; let s = 0; for (const v of A) s += (v - m) ** 2; return Math.sqrt(s / A.length); });
+    return { Hs: Hs.slice(1), stds, gnorm };
+  }
+  let sPend = 0;
+  function renderS() {
+    $('oSL').textContent = S.L; $('sA').value = S.a; $('sI').value = S.i;
+    document.querySelectorAll('#sPresets .chip').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.a === S.a && b.dataset.i === S.i)));
+    cancelAnimationFrame(sPend); sPend = requestAnimationFrame(desenharS);
+  }
+  function desenharS() {
+    tokens();
+    const R = simular();
+    // histogramas
+    const grid = $('sHist'); grid.replaceChildren();
+    const lo = S.a === 'tanh' ? -1 : 0;
+    R.Hs.forEach((A, l) => {
+      let hi = S.a === 'relu' ? 0 : 1; if (S.a === 'relu') { for (const v of A) if (v > hi) hi = v; if (hi === 0) hi = 1; }
+      const nb = 24, h = new Array(nb).fill(0);
+      for (const v of A) { let k = Math.floor((v - lo) / (hi - lo) * nb); if (k >= nb) k = nb - 1; if (k < 0) k = 0; h[k]++; }
+      const mx = Math.max(...h);
+      const cell = document.createElement('div'); cell.className = 'hcell';
+      const t = document.createElement('div'); t.className = 't'; t.innerHTML = `<span>${l + 1}</span><span>${sci(R.stds[l], false)}</span>`;
+      const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', '0 0 96 46'); svg.setAttribute('preserveAspectRatio', 'none');
+      svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', `Camada ${l + 1}, desvio ${sci(R.stds[l], false)}`);
+      h.forEach((c, k) => { const hh = c / mx * 42; el('rect', { x: k * 4 + 0.3, width: 3.4, y: 45 - hh, height: Math.max(hh, c > 0 ? 0.8 : 0), fill: T.c1 }, svg); });
+      if (S.a === 'tanh') el('line', { x1: 48, x2: 48, y1: 0, y2: 46, stroke: T.muted, 'stroke-width': 0.6, 'stroke-dasharray': '2 2' }, svg);
+      cell.append(t, svg); grid.appendChild(cell);
+    });
+    // gradientes
+    const svg = $('sSvg'); svg.replaceChildren();
+    const x0 = 46, x1 = 452, y0 = 12, y1 = 262;
+    const es = R.gnorm.map(g => Math.log10(Math.max(g, 1e-30)));
+    // escala fixa de 10^-12 a 10^4 (estende se precisar), para comparar as configurações entre si
+    let emin = Math.min(-12, Math.floor(Math.min(...es) / 4) * 4), emax = Math.max(4, Math.ceil(Math.max(...es) / 4) * 4);
+    const step = 4;
+    const ys = logAxis(svg, x0, x1, y0, y1, emin, emax, step);
+    el('rect', { x: x0, y: ys(1), width: x1 - x0, height: ys(-4) - ys(1), fill: T['ok-soft'] }, svg);
+    const bw = (x1 - x0) / S.L, eRef = es[S.L - 1];
+    es.forEach((e, l) => {
+      const d = e - eRef; const cor = d < -2 || e < -4 ? T.neg : d > 2 || e > 1 ? T.accent : T.ok;
+      el('rect', { x: x0 + l * bw + bw * 0.15, width: bw * 0.7, y: ys(e), height: Math.max(1, y1 - ys(e)), fill: cor, rx: 1.5 }, svg);
+    });
+    const st = S.L <= 15 ? 1 : 5;
+    for (let l = 1; l <= S.L; l++) if (l === 1 || l === S.L || l % st === 0) el('text', { x: x0 + (l - 0.5) * bw, y: y1 + 16, 'text-anchor': 'middle' }, svg, l);
+    el('text', { x: (x0 + x1) / 2, y: y1 + 32, 'text-anchor': 'middle' }, svg, 'camada');
+    const ratio = R.gnorm[0] / R.gnorm[S.L - 1], sd = R.stds[S.L - 1];
+    $('sStd').innerHTML = sci(sd, true); $('sRatio').innerHTML = sci(ratio, true);
+    const v = $('sVerdict');
+    let sat = 0; if (S.a !== 'relu') { const A = R.Hs[S.L - 1]; for (const x of A) if ((S.a === 'tanh' && Math.abs(x) > 0.95) || (S.a === 'sigmoide' && (x < 0.05 || x > 0.95))) sat++; sat /= A.length; }
+    let msg, cls;
+    if (sd < 1e-3) { cls = 'some'; msg = '<b>O sinal sumiu.</b> As ativações das últimas camadas são praticamente zero, e o gradiente dos pesos, que depende delas, também fica minúsculo.'; }
+    else if (sat > 0.5) { cls = 'explode'; msg = `<b>Saturou.</b> ${nf(0).format(sat * 100)}% das ativações da última camada estão encostadas nos extremos, onde a derivada é quase zero.` + (ratio > 1e2 ? ' E os pesos grandes fazem o gradiente crescer de trás para a frente.' : ''); }
+    else if (ratio < 1e-2) { cls = 'some'; msg = `<b>O gradiente some no caminho.</b> A camada 1 recebe um gradiente ${sci(1 / ratio, true)} vezes menor que o da última e quase não aprende.`; }
+    else if (ratio > 1e2) { cls = 'explode'; msg = `<b>O gradiente explode no caminho.</b> A camada 1 recebe um gradiente ${sci(ratio, true)} vezes maior que o da última.`; }
+    else if (S.L > 4 && R.stds[S.L - 1] < 0.25 * R.stds[0]) { cls = 'some'; msg = '<b>O sinal encolhe a cada camada.</b> Com mais camadas, ele some. Aumente o número de camadas para ver.'; }
+    else { cls = 'ok'; msg = '<b>Saudável.</b> O sinal mantém o tamanho e todas as camadas recebem um gradiente parecido.'; }
+    v.className = 'verdict ' + cls; v.innerHTML = msg;
+  }
+  $('sL').addEventListener('input', (e) => { S.L = +e.target.value; renderS(); });
+  $('sA').addEventListener('change', (e) => { S.a = e.target.value; renderS(); });
+  $('sI').addEventListener('change', (e) => { S.i = e.target.value; renderS(); });
+  $('sRe').addEventListener('click', () => { S.seed++; renderS(); });
+  $('sPresets').addEventListener('click', (e) => { const b = e.target.closest('.chip'); if (b) { S.a = b.dataset.a; S.i = b.dataset.i; renderS(); } });
+
+  /* ---------- ABA 3: curvas medidas ---------- */
+  const DEG = {"series": [{"k": "8_he", "nome": "8 camadas", "cor": "c1", "inicial": true, "tracejado": false, "hist": [[25, 2.2291], [50, 2.1106], [75, 2.0257], [100, 2.0137], [125, 1.9548], [150, 1.8442], [175, 1.8815], [200, 1.8255], [225, 1.7218], [250, 1.761], [275, 1.6781], [300, 1.6655], [325, 1.6755], [350, 1.6702], [375, 1.6404], [400, 1.6229], [425, 1.6101], [450, 1.5798], [475, 1.5814], [500, 1.5484], [525, 1.4969], [550, 1.5266], [575, 1.5335], [600, 1.5005], [625, 1.5048], [650, 1.4643], [675, 1.4003], [700, 1.4583], [725, 1.4805], [750, 1.4176], [775, 1.3833], [800, 1.3461], [825, 1.4292], [850, 1.379], [875, 1.3382], [900, 1.3838], [925, 1.3252], [950, 1.2906], [975, 1.3515], [1000, 1.3739], [1025, 1.2971], [1050, 1.2686], [1075, 1.3401], [1100, 1.2908], [1125, 1.2492], [1150, 1.2758], [1175, 1.2271], [1200, 1.2544], [1225, 1.2285], [1250, 1.2646], [1275, 1.2566], [1300, 1.1749], [1325, 1.2448], [1350, 1.1543], [1375, 1.2039], [1400, 1.1491], [1425, 1.1619], [1450, 1.1419], [1475, 1.1162], [1500, 1.1372]], "acc_treino": 0.623625, "acc_teste": 0.554}, {"k": "20_he", "nome": "20 camadas", "cor": "c3", "inicial": true, "tracejado": false, "hist": [[25, 2.2877], [50, 2.228], [75, 2.0742], [100, 2.0928], [125, 2.0295], [150, 1.9435], [175, 2.0282], [200, 1.9607], [225, 1.9165], [250, 1.8604], [275, 1.8367], [300, 1.8501], [325, 1.8092], [350, 1.8012], [375, 1.755], [400, 1.7371], [425, 1.735], [450, 1.6805], [475, 1.706], [500, 1.7169], [525, 1.6101], [550, 1.6947], [575, 1.6699], [600, 1.5986], [625, 1.6566], [650, 1.584], [675, 1.5511], [700, 1.5969], [725, 1.6255], [750, 1.6112], [775, 1.5498], [800, 1.5028], [825, 1.5562], [850, 1.5167], [875, 1.4772], [900, 1.4918], [925, 1.4539], [950, 1.4242], [975, 1.5128], [1000, 1.5404], [1025, 1.4356], [1050, 1.4131], [1075, 1.3711], [1100, 1.3945], [1125, 1.373], [1150, 1.3755], [1175, 1.2933], [1200, 1.3581], [1225, 1.3573], [1250, 1.363], [1275, 1.3042], [1300, 1.2828], [1325, 1.2803], [1350, 1.268], [1375, 1.2765], [1400, 1.2089], [1425, 1.2391], [1450, 1.1873], [1475, 1.1682], [1500, 1.2343]], "acc_treino": 0.53175, "acc_teste": 0.4705}, {"k": "32_he", "nome": "32 camadas", "cor": "c4", "inicial": false, "tracejado": false, "hist": [[25, 2.3049], [50, 2.2983], [75, 2.3012], [100, 2.2696], [125, 2.1866], [150, 2.1119], [175, 2.1228], [200, 2.0641], [225, 2.0348], [250, 2.0167], [275, 1.9753], [300, 1.9579], [325, 1.9564], [350, 1.955], [375, 1.8737], [400, 1.8609], [425, 1.8472], [450, 1.8631], [475, 1.8166], [500, 1.8274], [525, 1.8021], [550, 1.8089], [575, 1.8116], [600, 1.767], [625, 1.7839], [650, 1.7625], [675, 1.7321], [700, 1.7473], [725, 1.8132], [750, 1.7508], [775, 1.7364], [800, 1.6762], [825, 1.7457], [850, 1.7374], [875, 1.6877], [900, 1.7381], [925, 1.6973], [950, 1.6673], [975, 1.7093], [1000, 1.701], [1025, 1.6806], [1050, 1.6433], [1075, 1.6371], [1100, 1.6832], [1125, 1.6564], [1150, 1.654], [1175, 1.6428], [1200, 1.6878], [1225, 1.6698], [1250, 1.6407], [1275, 1.6347], [1300, 1.6304], [1325, 1.6498], [1350, 1.6082], [1375, 1.6581], [1400, 1.6455], [1425, 1.5853], [1450, 1.577], [1475, 1.5859], [1500, 1.615]], "acc_treino": 0.415125, "acc_teste": 0.3975}, {"k": "56_he", "nome": "56 camadas", "cor": "accent", "inicial": true, "tracejado": false, "hist": [[25, 2.3093], [50, 2.3035], [75, 2.3033], [100, 2.3054], [125, 2.3027], [150, 2.303], [175, 2.3029], [200, 2.3033], [225, 2.3024], [250, 2.304], [275, 2.303], [300, 2.303], [325, 2.3026], [350, 2.3029], [375, 2.3028], [400, 2.302], [425, 2.3024], [450, 2.3035], [475, 2.3028], [500, 2.3031], [525, 2.3025], [550, 2.3028], [575, 2.3017], [600, 2.3037], [625, 2.3031], [650, 2.3029], [675, 2.3019], [700, 2.3034], [725, 2.303], [750, 2.3027], [775, 2.3026], [800, 2.3034], [825, 2.3024], [850, 2.3024], [875, 2.3031], [900, 2.3034], [925, 2.3028], [950, 2.3023], [975, 2.3022], [1000, 2.303], [1025, 2.3033], [1050, 2.3022], [1075, 2.3027], [1100, 2.303], [1125, 2.3026], [1150, 2.303], [1175, 2.3022], [1200, 2.3026], [1225, 2.303], [1250, 2.3031], [1275, 2.3029], [1300, 2.3024], [1325, 2.3024], [1350, 2.3027], [1375, 2.3032], [1400, 2.303], [1425, 2.3024], [1450, 2.3028], [1475, 2.3032], [1500, 2.3022]], "acc_treino": 0.103125, "acc_teste": 0.0875}, {"k": "20_identidade", "nome": "20 camadas, extras = identidade", "cor": "c2", "inicial": false, "tracejado": true, "hist": [[25, 2.2465], [50, 2.1415], [75, 2.0723], [100, 2.0642], [125, 1.994], [150, 1.925], [175, 1.9026], [200, 1.8258], [225, 1.8046], [250, 1.7772], [275, 1.7457], [300, 1.7528], [325, 1.7239], [350, 1.7139], [375, 1.6696], [400, 1.6283], [425, 1.5858], [450, 1.5954], [475, 1.5937], [500, 1.5611], [525, 1.4432], [550, 1.5006], [575, 1.4823], [600, 1.4432], [625, 1.4631], [650, 1.3479], [675, 1.3317], [700, 1.4223], [725, 1.4139], [750, 1.3493], [775, 1.3342], [800, 1.2481], [825, 1.3815], [850, 1.3304], [875, 1.2969], [900, 1.2607], [925, 1.1742], [950, 1.2133], [975, 1.275], [1000, 1.2791], [1025, 1.157], [1050, 1.1155], [1075, 1.1397], [1100, 1.1185], [1125, 1.1488], [1150, 1.0408], [1175, 1.0182], [1200, 1.0823], [1225, 1.0339], [1250, 1.0769], [1275, 0.9269], [1300, 0.9528], [1325, 1.0239], [1350, 0.9429], [1375, 0.9797], [1400, 0.8515], [1425, 0.8944], [1450, 0.8449], [1475, 0.8491], [1500, 0.8693]], "acc_treino": 0.756625, "acc_teste": 0.5395}, {"k": "56_identidade", "nome": "56 camadas, extras = identidade", "cor": "ink", "inicial": false, "tracejado": true, "hist": [[25, 2.6889], [50, 2.2671], [75, 2.1349], [100, 2.0931], [125, 1.9937], [150, 1.9509], [175, 2.0204], [200, 1.962], [225, 1.9056], [250, 1.9026], [275, 1.8612], [300, 1.8602], [325, 1.8054], [350, 1.795], [375, 1.7542], [400, 1.7081], [425, 1.7303], [450, 1.7033], [475, 1.7043], [500, 1.7076], [525, 1.6227], [550, 1.6508], [575, 1.6354], [600, 1.6161], [625, 1.629], [650, 1.5552], [675, 1.5123], [700, 1.5594], [725, 1.6059], [750, 1.565], [775, 1.5175], [800, 1.4705], [825, 1.5763], [850, 1.5258], [875, 1.5083], [900, 1.4987], [925, 1.3711], [950, 1.3883], [975, 1.5207], [1000, 1.4787], [1025, 1.3744], [1050, 1.3718], [1075, 1.3948], [1100, 1.4007], [1125, 1.4096], [1150, 1.3299], [1175, 1.3084], [1200, 1.3597], [1225, 1.3253], [1250, 1.3099], [1275, 1.2991], [1300, 1.2233], [1325, 1.3138], [1350, 1.2508], [1375, 1.306], [1400, 1.1378], [1425, 1.2031], [1450, 1.1589], [1475, 1.1863], [1500, 1.2537]], "acc_treino": 0.569125, "acc_teste": 0.445}], "passos": 1500, "construcao": "<b>A solução existe.</b> Pegamos a rede de 8 camadas treinada e inserimos 48 camadas que copiam a entrada (identidade). A rede de 56 camadas resultante dá exatamente as mesmas saídas (diferença máxima: 0) e acerta 62,4% no treino. O treino do zero é que não encontra essa solução."};
+  const G = { on: new Set(DEG.series.filter(s => s.inicial).map(s => s.k)) };
+  function renderG() {
+    tokens();
+    const cores = { c1: T.c1, c2: T.c2, c3: T.c3, c4: T.c4, accent: T.accent, muted: T.muted, ink: T.ink };
+    const chips = $('gSeries'); chips.replaceChildren();
+    DEG.series.forEach(s => {
+      const b = document.createElement('button'); b.className = 'chip'; b.setAttribute('aria-pressed', String(G.on.has(s.k)));
+      b.innerHTML = `<span class="sw" style="background:${cores[s.cor]}"></span>${s.nome}`;
+      b.onclick = () => { G.on.has(s.k) ? G.on.delete(s.k) : G.on.add(s.k); renderG(); };
+      chips.appendChild(b);
+    });
+    const svg = $('gSvg'); svg.replaceChildren();
+    const x0 = 44, x1 = 548, y0 = 10, y1 = 280, pmax = DEG.passos, ymax = 2.5;
+    const xs = (p) => x0 + p / pmax * (x1 - x0), ys = (v) => y1 - v / ymax * (y1 - y0);
+    for (let v = 0; v <= 2.5; v += 0.5) { el('line', { x1: x0, x2: x1, y1: ys(v), y2: ys(v), stroke: T.line }, svg); el('text', { x: x0 - 6, y: ys(v) + 4, 'text-anchor': 'end' }, svg, nf(1).format(v)); }
+    const pst = pmax > 1500 ? 500 : 250;
+    for (let p = 0; p <= pmax; p += pst) el('text', { x: xs(p), y: y1 + 16, 'text-anchor': 'middle' }, svg, new Intl.NumberFormat('pt-BR').format(p));
+    el('text', { x: (x0 + x1) / 2, y: y1 + 32, 'text-anchor': 'middle' }, svg, 'passos de treino');
+    el('line', { x1: x0, x2: x1, y1: ys(Math.log(10)), y2: ys(Math.log(10)), stroke: T.muted, 'stroke-dasharray': '5 4' }, svg);
+    el('text', { x: x1, y: ys(Math.log(10)) - 6, 'text-anchor': 'end' }, svg, 'chute: ln 10 ≈ 2,30');
+    DEG.series.forEach(s => {
+      if (!G.on.has(s.k)) return;
+      const d = s.hist.map(([p, v], i) => (i ? 'L' : 'M') + xs(p).toFixed(1) + ',' + ys(Math.min(v, ymax)).toFixed(1)).join('');
+      el('path', { d, fill: 'none', stroke: cores[s.cor], 'stroke-width': 2.4, 'stroke-dasharray': s.tracejado ? '6 4' : '' }, svg);
+    });
+    const tab = $('gTab'); tab.innerHTML = '<tr><th>Rede</th><th>Acerto no treino</th><th>No teste</th></tr>' +
+      DEG.series.map(s => `<tr><td>${s.nome}</td><td>${nf(1).format(s.acc_treino * 100)}%</td><td>${nf(1).format(s.acc_teste * 100)}%</td></tr>`).join('');
+    $('gConstr').innerHTML = DEG.construcao;
+  }
+
+  /* ---------- abas ---------- */
+  const TABS = ['cadeia', 'sinal', 'degradacao'];
+  function show(name) {
+    if (!TABS.includes(name)) name = 'cadeia';
+    TABS.forEach(t => { $(t).hidden = t !== name; $('tab-' + t).setAttribute('aria-selected', String(t === name)); });
+    renderAll();
+  }
+  function renderAll() { tokens(); if (!$('cadeia').hidden) { renderC(); renderDeriv(); } if (!$('sinal').hidden) renderS(); if (!$('degradacao').hidden) renderG(); }
+  document.querySelector('.tabs').addEventListener('click', (e) => { const b = e.target.closest('.tab'); if (!b) return; const n = b.getAttribute('aria-controls'); if (location.hash !== '#' + n) location.hash = n; else show(n); });
+  window.addEventListener('hashchange', () => show(location.hash.slice(1)));
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', renderAll);
+  new MutationObserver(renderAll).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  $('cF').value = C.f; $('cL').value = C.L; $('sL').value = S.L;
+  show(location.hash.slice(1) || 'cadeia');
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(renderAll);
+})();
+</script>
+
+</body>
+</html>

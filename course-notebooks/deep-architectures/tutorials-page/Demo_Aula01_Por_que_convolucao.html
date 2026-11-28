@@ -1,0 +1,831 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Por que convolução?</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Source+Sans+3:wght@400;600&display=swap">
+</head>
+<body>
+<style>
+/* Layout: cabeçalho e três abas; em cada aba a cadeia entrada → filtro → saída lê da esquerda para a direita e empilha no celular */
+:root {
+  --bg: #f7f5f5;
+  --surface: #ffffff;
+  --ink: #1f1a1b;
+  --muted: #655c5e;
+  --line: #e3dcde;
+  --accent: #db1e2f;
+  --accent-soft: #fbe3e5;
+  --on-accent: #ffffff;
+  --neg: #1d6b86;
+  --px-off: #f0ebec;
+  --px-on: #1f1a1b;
+  --font-display: "Barlow Semi Condensed", "Arial Narrow", Arial, sans-serif;
+  --font-body: "Source Sans 3", "Segoe UI", Arial, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+  --radius: 10px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #131011; --surface: #1c1819; --ink: #f2eded; --muted: #a89ea0; --line: #352e30;
+    --accent: #ff5465; --accent-soft: #3b1c20; --on-accent: #1a0a0c; --neg: #58b8d8;
+    --px-off: #262022; --px-on: #f2eded; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #131011; --surface: #1c1819; --ink: #f2eded; --muted: #a89ea0; --line: #352e30;
+  --accent: #ff5465; --accent-soft: #3b1c20; --on-accent: #1a0a0c; --neg: #58b8d8;
+  --px-off: #262022; --px-on: #f2eded; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 16px; line-height: 1.5; }
+.wrap { max-width: 1120px; margin: 0 auto; padding-block: 28px 48px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 24px; }
+header { display: grid; gap: 6px; }
+.eyebrow { font-size: 12.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.eyebrow b { color: var(--accent); font-weight: 600; }
+h1 { font-family: var(--font-display); font-weight: 700; font-size: clamp(34px, 6vw, 52px); line-height: 1.02; margin: 0; text-wrap: balance; }
+.lede { margin: 0; color: var(--muted); max-width: 64ch; }
+h2 { font-family: var(--font-display); font-weight: 600; font-size: 24px; margin: 0; line-height: 1.15; text-wrap: balance; }
+h3 { font-family: var(--font-display); font-weight: 600; font-size: 18px; margin: 0; letter-spacing: .01em; }
+p { margin: 0; }
+.tabs { display: flex; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--line); padding-bottom: 12px; }
+.tab { font: 600 15px/1 var(--font-body); color: var(--ink); background: transparent; border: 1px solid var(--line); border-radius: 999px; padding: 10px 16px; cursor: pointer; display: inline-flex; gap: 8px; align-items: center; }
+.tab .n { font-family: var(--font-mono); font-size: 12px; color: var(--muted); }
+.tab[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.tab[aria-selected="true"] .n { color: var(--on-accent); }
+button:focus-visible, input:focus-visible, canvas:focus-visible, select:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.panel { display: grid; gap: 20px; }
+.intro { display: grid; gap: 6px; max-width: 72ch; }
+.intro p { color: var(--muted); }
+.predict { border-left: 4px solid var(--accent); background: var(--accent-soft); padding: 12px 16px; border-radius: 0 var(--radius) var(--radius) 0; max-width: 78ch; }
+.predict strong { font-family: var(--font-display); font-size: 17px; letter-spacing: .02em; }
+.chain { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 0.8fr) auto minmax(0, 1fr); gap: 16px; align-items: start; }
+.arrow { align-self: center; color: var(--muted); font-family: var(--font-mono); font-size: 22px; padding-top: 24px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; display: grid; gap: 12px; min-width: 0; align-content: start; }
+.card .cap { font-size: 14px; color: var(--muted); }
+canvas.grid { width: 100%; max-width: 320px; aspect-ratio: 1; display: block; border-radius: 6px; touch-action: none; }
+canvas.grid.hover { cursor: crosshair; }
+canvas.grid.draw { cursor: cell; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { font: 600 13.5px/1 var(--font-body); padding: 8px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); cursor: pointer; }
+.chip[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.btn { font: 600 14.5px/1 var(--font-body); padding: 11px 16px; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent); color: var(--on-accent); cursor: pointer; }
+.btn.ghost { background: transparent; color: var(--accent); }
+.btn:disabled { opacity: .4; cursor: not-allowed; }
+.kernel { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; max-width: 220px; }
+.kernel input { width: 100%; font: 500 16px var(--font-mono); text-align: center; padding: 10px 4px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-variant-numeric: tabular-nums; }
+.legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 13px; color: var(--muted); align-items: center; }
+.sw { width: 14px; height: 14px; border-radius: 3px; display: inline-block; vertical-align: -2px; margin-right: 4px; border: 1px solid var(--line); }
+.calc { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 20px; align-items: center; }
+.calc-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; font-family: var(--font-mono); font-size: 13px; font-variant-numeric: tabular-nums; }
+.calc-grid div { background: var(--bg); border: 1px solid var(--line); border-radius: 5px; padding: 6px 4px; text-align: center; line-height: 1.3; }
+.calc-grid .pv { color: var(--muted); font-size: 11.5px; display: block; }
+.calc-sum { font-family: var(--font-mono); font-variant-numeric: tabular-nums; display: grid; gap: 6px; }
+.calc-sum .big { font-size: 28px; font-weight: 500; }
+.calc-sum .pos { color: var(--accent); }
+.calc-sum .neg { color: var(--neg); }
+.note { font-size: 14px; color: var(--muted); max-width: 78ch; }
+.steps { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.rowlab { font-family: var(--font-display); font-weight: 600; font-size: 15px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.slot { position: relative; }
+.ph { width: 100%; max-width: 320px; aspect-ratio: 1; border: 1.5px dashed var(--line); border-radius: 6px; display: grid; place-items: center; text-align: center; color: var(--muted); font-size: 14px; padding: 12px; }
+.mlp { display: grid; gap: 14px; }
+canvas.bar { width: 100%; height: 34px; display: block; border-radius: 4px; }
+.eq { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.eq .card .v { font: 500 26px var(--font-mono); font-variant-numeric: tabular-nums; }
+.cost-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
+.field { display: grid; gap: 6px; }
+.field label { font-size: 14px; font-weight: 600; display: flex; justify-content: space-between; gap: 8px; }
+.field output { font-family: var(--font-mono); font-weight: 500; color: var(--accent); font-variant-numeric: tabular-nums; }
+input[type="range"] { width: 100%; accent-color: var(--accent); }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.formula { font-family: var(--font-mono); font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.total { font-family: var(--font-display); font-weight: 700; font-size: clamp(30px, 5vw, 44px); line-height: 1; font-variant-numeric: tabular-nums; }
+.total.dense { color: var(--ink); }
+.total.conv { color: var(--accent); }
+.ratio { font-family: var(--font-display); font-size: 22px; font-weight: 600; text-wrap: balance; }
+.ratio em { font-style: normal; color: var(--accent); }
+.chart { display: grid; gap: 10px; }
+.crow { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 12px; align-items: center; }
+.crow span { font-size: 14px; font-weight: 600; }
+.track { position: relative; height: 26px; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; }
+.fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; transition: width .35s ease; }
+.fill.dense { background: var(--ink); }
+.fill.conv { background: var(--accent); }
+.ticks { position: relative; height: 22px; margin-left: 132px; font-family: var(--font-mono); font-size: 11.5px; color: var(--muted); }
+.ticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.ticks span:first-child { transform: none; }
+.ticks span:last-child { transform: translateX(-100%); }
+.mx-layout { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+canvas.mx { width: 100%; display: block; touch-action: none; cursor: pointer; }
+.mx-calc { font-family: var(--font-mono); font-size: 14px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; min-height: 3.2em; }
+.count { font-family: var(--font-display); font-weight: 700; font-size: clamp(44px, 7vw, 64px); line-height: 1; color: var(--accent); font-variant-numeric: tabular-nums; }
+.ladder { display: grid; gap: 6px; }
+.ladder div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; font-size: 14.5px; }
+.ladder div b { font-family: var(--font-mono); font-weight: 500; font-variant-numeric: tabular-nums; }
+.ladder div.on { border-color: var(--accent); background: var(--accent-soft); }
+.ladder div.on b { color: var(--accent); }
+.scale { font-size: 14px; color: var(--muted); display: grid; gap: 2px; }
+.scale b { color: var(--ink); font-family: var(--font-mono); font-weight: 500; font-variant-numeric: tabular-nums; }
+.quad { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.dpad { display: grid; grid-template-columns: repeat(3, 44px); grid-template-rows: repeat(3, 44px); gap: 4px; }
+.dpad button { font: 600 18px/1 var(--font-body); border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+.dpad button:hover { border-color: var(--accent); color: var(--accent); }
+.shift-bar { display: flex; flex-wrap: wrap; gap: 20px; align-items: center; }
+.readout { font-family: var(--font-mono); font-size: 15px; font-variant-numeric: tabular-nums; display: grid; gap: 4px; }
+.readout .ok { color: var(--accent); font-weight: 500; }
+footer { font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 14px; }
+@media (max-width: 860px) {
+  .chain { grid-template-columns: minmax(0, 1fr); }
+  .arrow { display: none; }
+  .calc { grid-template-columns: minmax(0, 1fr); }
+  .trio { grid-template-columns: minmax(0, 1fr); }
+  .pair, .eq { grid-template-columns: minmax(0, 1fr); }
+  .mx-layout { grid-template-columns: minmax(0, 1fr); }
+  .quad { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .crow { grid-template-columns: 88px minmax(0, 1fr); }
+  .ticks { margin-left: 100px; }
+}
+@media (prefers-reduced-motion: reduce) { .fill { transition: none; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <div class="eyebrow"><b>Aula 1</b> · Arquiteturas Profundas e Representação de Dados · CIn.AI</div>
+    <h1>Por que convolução?</h1>
+    <p class="lede">Cinco experimentos para ver o que uma camada convolucional sabe sobre imagens e uma camada densa não sabe: vizinhança, pesos compartilhados, translação e custo.</p>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="Experimentos">
+    <button class="tab" role="tab" id="tab-matriz" aria-controls="matriz" aria-selected="true"><span class="n">1</span>Da densa à convolução</button>
+    <button class="tab" role="tab" id="tab-filtro" aria-controls="filtro" aria-selected="false"><span class="n">2</span>O que um filtro vê</button>
+    <button class="tab" role="tab" id="tab-deslocar" aria-controls="deslocar" aria-selected="false"><span class="n">3</span>Desloque a imagem</button>
+    <button class="tab" role="tab" id="tab-custo" aria-controls="custo" aria-selected="false"><span class="n">4</span>Quanto custa</button>
+    <button class="tab" role="tab" id="tab-embaralhar" aria-controls="embaralhar" aria-selected="false"><span class="n">5</span>Embaralhe os pixels</button>
+  </nav>
+
+  <!-- ABA MATRIZ -->
+  <section class="panel" id="matriz" role="tabpanel" aria-labelledby="tab-matriz">
+    <div class="intro">
+      <h2>Uma camada densa é uma matriz. Dois cortes a transformam em convolução</h2>
+      <p>Aqui a "imagem" é uma linha de 8 pixels. Cada linha da matriz é um neurônio de saída, cada coluna é um pixel de entrada. Ligue as duas ideias sobre imagens e veja quantos pesos sobram.</p>
+    </div>
+    <div class="chips" id="mxToggles">
+      <button class="chip" data-t="local" aria-pressed="false">Só os vizinhos importam (localidade)</button>
+      <button class="chip" data-t="shared" aria-pressed="false">A mesma regra em todo lugar (translação)</button>
+    </div>
+    <div class="mx-layout">
+      <div class="card">
+        <h3>y = W · x</h3>
+        <canvas class="mx" id="mxCv" tabindex="0" aria-label="Matriz de pesos W, vetor de entrada x e saída y. Passe o mouse numa linha; clique em x para trocar um pixel."></canvas>
+        <p class="cap">Passe o mouse (ou toque) numa linha da matriz para ver a conta daquele neurônio. Clique num pixel de x para ligar ou desligar.</p>
+        <div class="mx-calc" id="mxCalc" aria-live="polite"></div>
+      </div>
+      <div class="card">
+        <h3>Pesos para aprender</h3>
+        <span class="count" id="mxCount">64</span>
+        <div class="ladder" id="mxLadder">
+          <div data-m="dense"><span>Densa: cada peso é livre</span><b>64</b></div>
+          <div data-m="local"><span>Só vizinhos: zera fora da faixa</span><b>22</b></div>
+          <div data-m="shared"><span>Mesma regra: cada diagonal repete</span><b>15</b></div>
+          <div data-m="both"><span>Os dois: um filtro 1×3</span><b>3</b></div>
+        </div>
+        <div class="scale" id="mxScale"></div>
+      </div>
+    </div>
+    <p class="note" id="mxMsg"></p>
+  </section>
+
+  <!-- ABA 1 -->
+  <section class="panel" id="filtro" role="tabpanel" aria-labelledby="tab-filtro" hidden>
+    <div class="intro">
+      <h2>Um filtro 3×3 percorre a imagem e responde a um padrão</h2>
+      <p>Passe o mouse (ou o dedo) sobre o mapa de ativação: a janela vermelha mostra os 9 pixels que geraram aquele valor, e a conta aparece embaixo.</p>
+    </div>
+    <div class="chain">
+      <div class="card">
+        <h3>Imagem de entrada · 28×28</h3>
+        <div class="chips" id="imgChips">
+          <button class="chip" data-img="sete" aria-pressed="true">Dígito 7</button>
+          <button class="chip" data-img="casa" aria-pressed="false">Casa</button>
+          <button class="chip" data-img="rosto" aria-pressed="false">Rosto</button>
+          <button class="chip" data-img="desenhar" aria-pressed="false">Desenhar</button>
+        </div>
+        <canvas class="grid" id="cIn" aria-label="Imagem de entrada, 28 por 28 pixels"></canvas>
+        <div class="steps" id="drawTools" hidden>
+          <span class="cap">Arraste para desenhar.</span>
+          <button class="btn ghost" id="btnClear">Limpar</button>
+        </div>
+      </div>
+      <div class="arrow" aria-hidden="true">∗</div>
+      <div class="card">
+        <h3>Filtro (kernel) · 9 pesos</h3>
+        <div class="chips" id="kChips">
+          <button class="chip" data-k="vert" aria-pressed="true">Borda vertical</button>
+          <button class="chip" data-k="hor" aria-pressed="false">Borda horizontal</button>
+          <button class="chip" data-k="diag" aria-pressed="false">Diagonal</button>
+          <button class="chip" data-k="blur" aria-pressed="false">Desfoque</button>
+          <button class="chip" data-k="sharp" aria-pressed="false">Realce</button>
+        </div>
+        <div class="kernel" id="kernel" aria-label="Pesos do filtro 3 por 3, editáveis"></div>
+        <p class="cap">Os pesos são editáveis. Numa CNN, a rede aprende esses números.</p>
+        <button class="btn" id="btnPlay">Deslizar o filtro</button>
+      </div>
+      <div class="arrow" aria-hidden="true">=</div>
+      <div class="card">
+        <h3>Mapa de ativação · 28×28</h3>
+        <canvas class="grid hover" id="cOut" tabindex="0" aria-label="Mapa de ativação. Use as setas para mover a janela."></canvas>
+        <div class="legend">
+          <span><i class="sw" id="swPos"></i>positivo</span>
+          <span><i class="sw" id="swZero"></i>zero</span>
+          <span><i class="sw" id="swNeg"></i>negativo</span>
+        </div>
+      </div>
+    </div>
+    <div class="calc" aria-live="polite">
+      <div>
+        <h3 id="calcTitle">Posição (linha 9, coluna 17)</h3>
+        <p class="cap">Cada célula: valor do pixel × peso do filtro.</p>
+        <div class="calc-grid" id="calcGrid"></div>
+      </div>
+      <div class="calc-sum">
+        <span class="cap">Soma dos 9 produtos = valor no mapa</span>
+        <span class="big" id="calcTotal">0,00</span>
+        <span class="note">O mesmo filtro, com os mesmos 9 pesos, é aplicado nas 784 posições da imagem. Isso é <strong>compartilhamento de pesos</strong>. A borda da imagem é completada com zeros (padding = 1), por isso a saída também tem 28×28.</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ABA DESLOCAR -->
+  <section class="panel" id="deslocar" role="tabpanel" aria-labelledby="tab-deslocar" hidden>
+    <div class="intro">
+      <h2>Desloque a imagem: o mapa vai junto</h2>
+      <p>Usa a imagem e o filtro escolhidos na aba 2. Compare dois caminhos: deslocar e depois filtrar, ou filtrar e depois deslocar.</p>
+    </div>
+    <div class="predict"><strong>Antes de clicar:</strong> se o desenho andar 3 pixels para a direita, o que acontece com o mapa de ativação? E com o maior valor do mapa?</div>
+    <div class="shift-bar">
+      <div class="dpad" role="group" aria-label="Deslocar a imagem">
+        <span></span><button data-d="0,-1" aria-label="Para cima">↑</button><span></span>
+        <button data-d="-1,0" aria-label="Para a esquerda">←</button><button data-d="0,0" aria-label="Voltar ao centro">○</button><button data-d="1,0" aria-label="Para a direita">→</button>
+        <span></span><button data-d="0,1" aria-label="Para baixo">↓</button><span></span>
+      </div>
+      <div class="readout">
+        <span id="shTxt">Deslocamento: 0 px na horizontal, 0 px na vertical</span>
+        <span id="shDiff"></span>
+        <span id="shMax"></span>
+      </div>
+      <div class="chips"><button class="chip" id="shStride" aria-pressed="false">Stride 2: o filtro pula de 2 em 2</button></div>
+    </div>
+    <div class="quad">
+      <div class="card"><h3>Imagem deslocada</h3><canvas class="grid" id="shImg" aria-label="Imagem deslocada"></canvas></div>
+      <div class="card"><h3>A · deslocar, depois filtrar</h3><canvas class="grid" id="shA" aria-label="Mapa da imagem deslocada"></canvas></div>
+      <div class="card"><h3 id="shBTitle">B · filtrar, depois deslocar</h3><canvas class="grid" id="shB" aria-label="Mapa original deslocado"></canvas></div>
+      <div class="card"><h3>Diferença A − B</h3><canvas class="grid" id="shD" aria-label="Diferença entre os dois caminhos"></canvas></div>
+    </div>
+    <p class="note" id="shMsg"></p>
+  </section>
+
+  <!-- ABA 2 -->
+  <section class="panel" id="embaralhar" role="tabpanel" aria-labelledby="tab-embaralhar" hidden>
+    <div class="intro">
+      <h2>Embaralhe os pixels e veja quem se importa</h2>
+      <p>Usa a imagem e o filtro escolhidos na aba 2. O embaralhamento é sempre o mesmo para todas as imagens, como no Lab 1.</p>
+    </div>
+    <div class="predict"><strong>Antes de clicar:</strong> se trocarmos os pixels de lugar, sempre do mesmo jeito, o filtro ainda encontra as bordas? E o MLP, perde alguma informação?</div>
+    <div class="steps">
+      <button class="btn" id="s1">1. Embaralhar os pixels</button>
+      <button class="btn" id="s2" disabled>2. Aplicar o mesmo filtro</button>
+      <button class="btn" id="s3" disabled>3. Desfazer o embaralhamento do mapa</button>
+      <button class="btn ghost" id="sReset">Recomeçar</button>
+    </div>
+    <div class="rowlab">Imagem original</div>
+    <div class="trio">
+      <div class="card"><h3>Imagem</h3><canvas class="grid" id="eOrig"></canvas></div>
+      <div class="card"><h3>Mapa do filtro</h3><canvas class="grid" id="eOrigMap"></canvas></div>
+      <div class="card"><h3>O que importa aqui</h3><p class="cap">O filtro combina cada pixel com os vizinhos. As bordas aparecem porque pixels vizinhos na imagem estão juntos na janela 3×3.</p></div>
+    </div>
+    <div class="rowlab">Imagem embaralhada</div>
+    <div class="trio">
+      <div class="card"><h3>Imagem embaralhada</h3><div class="slot" id="slot1"><div class="ph">Passo 1</div></div></div>
+      <div class="card"><h3>Mapa do filtro</h3><div class="slot" id="slot2"><div class="ph">Passo 2</div></div></div>
+      <div class="card"><h3>Mapa desembaralhado</h3><div class="slot" id="slot3"><div class="ph">Passo 3</div></div></div>
+    </div>
+    <p class="note" id="eMsg">Mesmo desfazendo o embaralhamento depois, o mapa não volta a ser o original: a convolução combinou pixels que não eram vizinhos de verdade.</p>
+    <div class="card mlp">
+      <h3>E o MLP?</h3>
+      <p class="cap">O MLP recebe a imagem achatada num vetor de 784 números. Cada faixa abaixo é esse vetor: para ele, embaralhar é só mudar a ordem das entradas.</p>
+      <div><span class="cap">Vetor original</span><canvas class="bar" id="barOrig"></canvas></div>
+      <div><span class="cap">Vetor embaralhado</span><canvas class="bar" id="barScr"></canvas></div>
+      <div class="eq">
+        <div class="card"><span class="cap">Um neurônio, imagem original: Σ peso × pixel</span><span class="v" id="y1">0,00</span></div>
+        <div class="card"><span class="cap">Mesmo neurônio, imagem e pesos embaralhados do mesmo jeito</span><span class="v" id="y2">0,00</span></div>
+      </div>
+      <p class="note">Os dois valores são iguais. Um MLP treinado com imagens embaralhadas aprende os pesos já na nova ordem e chega ao mesmo resultado. A CNN perde a vizinhança e piora. No Lab 1 você mede essa diferença no CIFAR-10.</p>
+    </div>
+  </section>
+
+  <!-- ABA 3 -->
+  <section class="panel" id="custo" role="tabpanel" aria-labelledby="tab-custo" hidden>
+    <div class="intro">
+      <h2>Quantos parâmetros custa a primeira camada?</h2>
+      <p>Uma camada densa tem um peso para cada pixel de cada neurônio. Uma camada convolucional tem um filtro pequeno, que serve para a imagem inteira.</p>
+    </div>
+    <div class="chips" id="presets">
+      <button class="chip" data-p="mnist" aria-pressed="false">MNIST · 28×28×1</button>
+      <button class="chip" data-p="cifar" aria-pressed="false">CIFAR-10 · 32×32×3</button>
+      <button class="chip" data-p="imagenet" aria-pressed="true">ImageNet · 224×224×3</button>
+    </div>
+    <div class="cost-controls card">
+      <div class="field"><label for="rSize">Lado da imagem (H = W) <output id="oSize"></output></label><input type="range" id="rSize" min="0" max="6" step="1"></div>
+      <div class="field"><label for="rCh">Canais de cor (C) <output id="oCh"></output></label><input type="range" id="rCh" min="0" max="1" step="1"></div>
+      <div class="field"><label for="rN">Neurônios da camada densa (N) <output id="oN"></output></label><input type="range" id="rN" min="0" max="7" step="1"></div>
+      <div class="field"><label for="rF">Filtros da convolução (F) <output id="oF"></output></label><input type="range" id="rF" min="0" max="5" step="1"></div>
+      <div class="field"><label for="rK">Tamanho do filtro (k×k) <output id="oK"></output></label><input type="range" id="rK" min="0" max="2" step="1"></div>
+    </div>
+    <div class="pair">
+      <div class="card">
+        <h3>Camada densa</h3>
+        <span class="formula" id="fDense"></span>
+        <span class="total dense" id="tDense"></span>
+        <span class="cap" id="mDense"></span>
+      </div>
+      <div class="card">
+        <h3>Camada convolucional</h3>
+        <span class="formula" id="fConv"></span>
+        <span class="total conv" id="tConv"></span>
+        <span class="cap" id="mConv"></span>
+      </div>
+    </div>
+    <p class="ratio" id="ratio"></p>
+    <div class="card chart" aria-label="Comparação em escala logarítmica">
+      <div class="crow"><span>Densa</span><div class="track"><div class="fill dense" id="bDense"></div></div></div>
+      <div class="crow"><span>Convolucional</span><div class="track"><div class="fill conv" id="bConv"></div></div></div>
+      <div class="ticks" id="ticks"></div>
+      <p class="cap">Escala logarítmica: cada marca vale 100 vezes a anterior.</p>
+    </div>
+    <p class="note">Mude o lado da imagem e veja: o custo da convolução não muda, porque o mesmo filtro serve para qualquer resolução. Em troca, a convolução produz mais números de saída (H × W × F mapas), mas com muito menos pesos para aprender.</p>
+  </section>
+
+  <footer>Especialização em Deep Learning · CIn.AI · Centro de Informática, UFPE · Demo da aula 1 · Arquiteturas Profundas e Representação de Dados</footer>
+</div>
+
+<script>
+(() => {
+  const N = 28;
+  const nf = (d) => new Intl.NumberFormat('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
+  const f2raw = nf(2), f1 = nf(1), f0 = new Intl.NumberFormat('pt-BR');
+  const f2 = { format: (v) => f2raw.format(Math.abs(v) < 0.005 ? 0 : v) };
+  const $ = (id) => document.getElementById(id);
+
+  // ---------- tokens de cor ----------
+  let C = {};
+  const hex = (s) => { s = s.trim().replace('#', ''); if (s.length === 3) s = s.split('').map(x => x + x).join(''); const n = parseInt(s, 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+  function readTokens() {
+    const cs = getComputedStyle(document.documentElement);
+    C = { off: hex(cs.getPropertyValue('--px-off')), on: hex(cs.getPropertyValue('--px-on')), pos: hex(cs.getPropertyValue('--accent')), neg: hex(cs.getPropertyValue('--neg')), line: cs.getPropertyValue('--line').trim(), accent: cs.getPropertyValue('--accent').trim(), ink: cs.getPropertyValue('--ink').trim() };
+    $('swPos').style.background = `rgb(${C.pos})`; $('swZero').style.background = `rgb(${C.off})`; $('swNeg').style.background = `rgb(${C.neg})`;
+  }
+  const mix = (a, b, t) => `rgb(${Math.round(a[0] + (b[0] - a[0]) * t)},${Math.round(a[1] + (b[1] - a[1]) * t)},${Math.round(a[2] + (b[2] - a[2]) * t)})`;
+  const grayColor = (v) => mix(C.off, C.on, Math.max(0, Math.min(1, v)));
+  const divColor = (scale) => (v) => { const t = Math.max(-1, Math.min(1, v / (scale || 1))); return t >= 0 ? mix(C.off, C.pos, t) : mix(C.off, C.neg, -t); };
+
+  // ---------- imagens ----------
+  function preset(name) {
+    const out = new Float32Array(N * N);
+    if (name === 'desenhar') return out;
+    const c = document.createElement('canvas'); c.width = c.height = N; const x = c.getContext('2d');
+    x.fillStyle = '#000'; x.fillRect(0, 0, N, N); x.fillStyle = '#fff'; x.strokeStyle = '#fff'; x.lineCap = 'round'; x.lineJoin = 'round';
+    if (name === 'sete') { x.lineWidth = 3.2; x.beginPath(); x.moveTo(6, 6); x.lineTo(21, 6); x.lineTo(12, 23); x.stroke(); x.beginPath(); x.moveTo(10, 14); x.lineTo(18, 14); x.lineWidth = 2.2; x.stroke(); }
+    if (name === 'casa') { x.lineWidth = 2; x.strokeRect(7.5, 13.5, 13, 10); x.beginPath(); x.moveTo(5, 14); x.lineTo(14, 5); x.lineTo(23, 14); x.stroke(); x.fillRect(12, 18, 4, 6); }
+    if (name === 'rosto') { x.lineWidth = 2; x.beginPath(); x.arc(14, 14, 10, 0, Math.PI * 2); x.stroke(); x.fillRect(9, 9, 3, 3); x.fillRect(16, 9, 3, 3); x.beginPath(); x.arc(14, 14, 6, 0.2 * Math.PI, 0.8 * Math.PI); x.stroke(); }
+    const d = x.getImageData(0, 0, N, N).data;
+    for (let i = 0; i < N * N; i++) out[i] = d[i * 4] / 255;
+    return out;
+  }
+
+  const KERNELS = {
+    vert: [-1, 0, 1, -2, 0, 2, -1, 0, 1],
+    hor: [-1, -2, -1, 0, 0, 0, 1, 2, 1],
+    diag: [0, 1, 2, -1, 0, 1, -2, -1, 0],
+    blur: [0.11, 0.11, 0.11, 0.11, 0.11, 0.11, 0.11, 0.11, 0.11],
+    sharp: [0, -1, 0, -1, 5, -1, 0, -1, 0]
+  };
+
+  const S = { img: preset('sete'), k: KERNELS.vert.slice(), sel: { r: 9, c: 17 }, imgName: 'sete', drawing: false, timer: null, step: 0, seed: 7 };
+
+  function conv(src, k) {
+    const out = new Float32Array(N * N);
+    for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+      let s = 0;
+      for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) {
+        const rr = r + a - 1, cc = c + b - 1;
+        if (rr >= 0 && rr < N && cc >= 0 && cc < N) s += src[rr * N + cc] * k[a * 3 + b];
+      }
+      out[r * N + c] = s;
+    }
+    return out;
+  }
+  const maxAbs = (...arrs) => { let m = 0; for (const a of arrs) for (const v of a) m = Math.max(m, Math.abs(v)); return m || 1; };
+
+  // ---------- desenho em grade ----------
+  function drawGrid(cv, data, colorOf, overlay, n = N) {
+    const w = cv.clientWidth; if (!w) return;
+    const dpr = window.devicePixelRatio || 1;
+    cv.width = Math.round(w * dpr); cv.height = Math.round(w * dpr);
+    const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const cell = w / n;
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+      ctx.fillStyle = colorOf(data[r * n + c]);
+      ctx.fillRect(c * cell, r * cell, cell + 0.6, cell + 0.6);
+    }
+    ctx.strokeStyle = C.line; ctx.lineWidth = 1; ctx.strokeRect(0.5, 0.5, w - 1, w - 1);
+    if (overlay) overlay(ctx, cell);
+  }
+  function box(ctx, cell, r, c, size, color, lw) {
+    ctx.strokeStyle = color; ctx.lineWidth = lw;
+    ctx.strokeRect(c * cell + lw / 2, r * cell + lw / 2, size * cell - lw, size * cell - lw);
+  }
+
+  // ---------- aba 1 ----------
+  const kernelEl = $('kernel');
+  for (let i = 0; i < 9; i++) {
+    const inp = document.createElement('input'); inp.type = 'text'; inp.inputMode = 'decimal'; inp.id = 'k' + i; inp.setAttribute('aria-label', `Peso linha ${Math.floor(i / 3) + 1}, coluna ${i % 3 + 1}`);
+    inp.addEventListener('input', () => { const v = parseFloat(inp.value.replace(',', '.')); if (!isNaN(v)) { S.k[i] = v; setPressed('kChips', null); renderAll(); } });
+    kernelEl.appendChild(inp);
+  }
+  function syncKernelInputs() { S.k.forEach((v, i) => { $('k' + i).value = Number.isInteger(v) ? String(v) : f2.format(v); }); }
+
+  function setPressed(groupId, btn) { document.querySelectorAll('#' + groupId + ' .chip').forEach(b => b.setAttribute('aria-pressed', String(b === btn))); }
+
+  $('imgChips').addEventListener('click', (e) => {
+    const b = e.target.closest('.chip'); if (!b) return;
+    S.imgName = b.dataset.img; S.img = preset(S.imgName); setPressed('imgChips', b);
+    const draw = S.imgName === 'desenhar';
+    $('drawTools').hidden = !draw; $('cIn').classList.toggle('draw', draw);
+    renderAll();
+  });
+  $('kChips').addEventListener('click', (e) => {
+    const b = e.target.closest('.chip'); if (!b) return;
+    S.k = KERNELS[b.dataset.k].slice(); setPressed('kChips', b); syncKernelInputs(); renderAll();
+  });
+  $('btnClear').addEventListener('click', () => { S.img = new Float32Array(N * N); renderAll(); });
+
+  // desenho livre
+  const cIn = $('cIn');
+  function paintAt(ev) {
+    const rect = cIn.getBoundingClientRect(); const cell = rect.width / N;
+    const c = Math.floor((ev.clientX - rect.left) / cell), r = Math.floor((ev.clientY - rect.top) / cell);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+      const rr = r + a, cc = c + b; if (rr < 0 || rr >= N || cc < 0 || cc >= N) continue;
+      const v = (a === 0 && b === 0) ? 1 : (a === 0 || b === 0) ? 0.55 : 0.2;
+      S.img[rr * N + cc] = Math.max(S.img[rr * N + cc], v);
+    }
+    renderAll();
+  }
+  cIn.addEventListener('pointerdown', (ev) => { if (S.imgName !== 'desenhar') return; S.drawing = true; cIn.setPointerCapture(ev.pointerId); paintAt(ev); });
+  cIn.addEventListener('pointermove', (ev) => { if (S.drawing) paintAt(ev); });
+  cIn.addEventListener('pointerup', () => { S.drawing = false; });
+  cIn.addEventListener('pointercancel', () => { S.drawing = false; });
+
+  // inspeção do mapa
+  const cOut = $('cOut');
+  function selectFrom(ev) {
+    const rect = cOut.getBoundingClientRect(); const cell = rect.width / N;
+    const c = Math.floor((ev.clientX - rect.left) / cell), r = Math.floor((ev.clientY - rect.top) / cell);
+    if (r < 0 || r >= N || c < 0 || c >= N) return;
+    stopPlay(); S.sel = { r, c }; renderTab1();
+  }
+  cOut.addEventListener('pointermove', selectFrom);
+  cOut.addEventListener('pointerdown', selectFrom);
+  cOut.addEventListener('keydown', (ev) => {
+    const d = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[ev.key];
+    if (!d) return; ev.preventDefault(); stopPlay();
+    S.sel = { r: Math.max(0, Math.min(N - 1, S.sel.r + d[0])), c: Math.max(0, Math.min(N - 1, S.sel.c + d[1])) }; renderTab1();
+  });
+
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function stopPlay() { if (S.timer) { clearInterval(S.timer); S.timer = null; $('btnPlay').textContent = 'Deslizar o filtro'; } }
+  $('btnPlay').addEventListener('click', () => {
+    if (S.timer) { stopPlay(); return; }
+    $('btnPlay').textContent = 'Pausar';
+    let i = (S.sel.r * N + S.sel.c + 1) % (N * N);
+    S.timer = setInterval(() => { S.sel = { r: Math.floor(i / N), c: i % N }; renderTab1(true); i = (i + 1) % (N * N); }, reduce ? 160 : 45);
+  });
+
+  let OUT = null;
+  function renderTab1(fast) {
+    if (!fast || !OUT) OUT = conv(S.img, S.k);
+    const sc = maxAbs(OUT);
+    const { r, c } = S.sel;
+    drawGrid(cIn, S.img, grayColor, (ctx, cell) => box(ctx, cell, r - 1, c - 1, 3, C.accent, 2.5));
+    drawGrid(cOut, OUT, divColor(sc), (ctx, cell) => box(ctx, cell, r, c, 1, C.ink, 2));
+    // conta
+    $('calcTitle').textContent = `Posição (linha ${r + 1}, coluna ${c + 1})`;
+    const g = $('calcGrid'); g.innerHTML = '';
+    let sum = 0;
+    for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) {
+      const rr = r + a - 1, cc = c + b - 1;
+      const inside = rr >= 0 && rr < N && cc >= 0 && cc < N;
+      const p = inside ? S.img[rr * N + cc] : 0; const w = S.k[a * 3 + b]; const prod = p * w; sum += prod;
+      const d = document.createElement('div');
+      d.innerHTML = `<span class="pv">${f2.format(p)} × ${Number.isInteger(w) ? w : f2.format(w)}${inside ? '' : ' (borda)'}</span>${f2.format(prod)}`;
+      g.appendChild(d);
+    }
+    const t = $('calcTotal'); t.textContent = f2.format(sum);
+    t.className = 'big ' + (sum > 0.005 ? 'pos' : sum < -0.005 ? 'neg' : '');
+  }
+
+  // ---------- aba 2 ----------
+  function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  function makePerm(seed) { const p = Array.from({ length: N * N }, (_, i) => i); const R = rng(seed); for (let i = p.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [p[i], p[j]] = [p[j], p[i]]; } return p; }
+  let PERM = makePerm(S.seed);
+  const WEIGHTS = (() => { const R = rng(2026); return Float32Array.from({ length: N * N }, () => R() * 2 - 1); })();
+  const permute = (x) => { const o = new Float32Array(N * N); for (let i = 0; i < N * N; i++) o[i] = x[PERM[i]]; return o; };
+  const unpermute = (x) => { const o = new Float32Array(N * N); for (let i = 0; i < N * N; i++) o[PERM[i]] = x[i]; return o; };
+
+  function slotCanvas(slotId, label) {
+    const slot = $(slotId); let cv = slot.querySelector('canvas');
+    if (!cv) { slot.innerHTML = ''; cv = document.createElement('canvas'); cv.className = 'grid'; cv.setAttribute('aria-label', label); slot.appendChild(cv); }
+    return cv;
+  }
+  function slotPlaceholder(slotId, text) { $(slotId).innerHTML = `<div class="ph">${text}</div>`; }
+
+  function drawBar(cv, x) {
+    const w = cv.clientWidth, h = cv.clientHeight; if (!w) return;
+    const dpr = window.devicePixelRatio || 1; cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+    const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const cw = w / x.length;
+    for (let i = 0; i < x.length; i++) { ctx.fillStyle = grayColor(x[i]); ctx.fillRect(i * cw, 0, cw + 0.6, h); }
+    ctx.strokeStyle = C.line; ctx.strokeRect(0.5, 0.5, w - 1, h - 1);
+  }
+
+  function renderTab2() {
+    const orig = S.img, map = conv(orig, S.k);
+    const scr = permute(orig), scrMap = conv(scr, S.k), back = unpermute(scrMap);
+    const sc = maxAbs(map, scrMap);
+    drawGrid($('eOrig'), orig, grayColor);
+    drawGrid($('eOrigMap'), map, divColor(sc));
+    if (S.step >= 1) drawGrid(slotCanvas('slot1', 'Imagem embaralhada'), scr, grayColor); else slotPlaceholder('slot1', 'Passo 1');
+    if (S.step >= 2) drawGrid(slotCanvas('slot2', 'Mapa do filtro na imagem embaralhada'), scrMap, divColor(sc)); else slotPlaceholder('slot2', 'Passo 2');
+    if (S.step >= 3) drawGrid(slotCanvas('slot3', 'Mapa desembaralhado'), back, divColor(sc)); else slotPlaceholder('slot3', 'Passo 3');
+    $('eMsg').hidden = S.step < 3;
+    $('s1').disabled = S.step !== 0; $('s2').disabled = S.step !== 1; $('s3').disabled = S.step !== 2;
+    drawBar($('barOrig'), orig);
+    drawBar($('barScr'), S.step >= 1 ? scr : orig);
+    let y1 = 0, y2 = 0;
+    for (let i = 0; i < N * N; i++) y1 += WEIGHTS[i] * orig[i];
+    for (let i = 0; i < N * N; i++) y2 += WEIGHTS[PERM[i]] * scr[i];
+    $('y1').textContent = f2.format(y1); $('y2').textContent = S.step >= 1 ? f2.format(y2) : '—';
+  }
+  $('s1').addEventListener('click', () => { S.step = 1; renderTab2(); });
+  $('s2').addEventListener('click', () => { S.step = 2; renderTab2(); });
+  $('s3').addEventListener('click', () => { S.step = 3; renderTab2(); });
+  $('sReset').addEventListener('click', () => { S.step = 0; S.seed += 1; PERM = makePerm(S.seed); renderTab2(); });
+
+  // ---------- aba 3 ----------
+  const SIZES = [28, 32, 64, 96, 128, 224, 256], CH = [1, 3], NEUR = [10, 64, 128, 256, 512, 1000, 2048, 4096], FIL = [8, 16, 32, 64, 128, 256], KS = [3, 5, 7];
+  const PRESETS = { mnist: [0, 0, 5, 3, 0], cifar: [1, 1, 5, 3, 0], imagenet: [5, 1, 5, 3, 0] };
+  const ids = ['rSize', 'rCh', 'rN', 'rF', 'rK'];
+  function applyPreset(p) { PRESETS[p].forEach((v, i) => { $(ids[i]).value = v; }); }
+  const words = (n) => {
+    if (n >= 1e9) return f1.format(n / 1e9) + ' bilhões';
+    if (n >= 1e6) return f1.format(n / 1e6) + ' milhões';
+    if (n >= 1e3) return f1.format(n / 1e3) + ' mil';
+    return f0.format(n);
+  };
+  const LO = 1, HI = 9; // escala log10 de 10 a 1 bilhão
+  const pct = (v) => Math.max(0.5, Math.min(100, (Math.log10(v) - LO) / (HI - LO) * 100));
+  function renderTab3() {
+    const H = SIZES[+$('rSize').value], Ch = CH[+$('rCh').value], Nn = NEUR[+$('rN').value], F = FIL[+$('rF').value], k = KS[+$('rK').value];
+    $('oSize').textContent = `${H}`; $('oCh').textContent = `${Ch}`; $('oN').textContent = f0.format(Nn); $('oF').textContent = `${F}`; $('oK').textContent = `${k}×${k}`;
+    const dense = H * H * Ch * Nn + Nn;
+    const cv = k * k * Ch * F + F;
+    $('fDense').textContent = `(${H}·${H}·${Ch}) · ${f0.format(Nn)} + ${f0.format(Nn)}`;
+    $('fConv').textContent = `(${k}·${k}·${Ch}) · ${F} + ${F}`;
+    $('tDense').textContent = f0.format(dense);
+    $('tConv').textContent = f0.format(cv);
+    $('mDense').textContent = `${words(dense)} de parâmetros · ${f1.format(dense * 4 / 1048576)} MB em float32 · saída: ${f0.format(Nn)} números`;
+    $('mConv').textContent = `${words(cv)} de parâmetros · ${f1.format(cv * 4 / 1024)} KB em float32 · saída: ${f0.format(H * H * F)} números (${H}×${H}×${F})`;
+    const ratio = dense / cv;
+    $('ratio').innerHTML = ratio >= 1
+      ? `A camada densa tem <em>${f0.format(Math.round(ratio))} vezes</em> mais parâmetros que a convolucional.`
+      : `Aqui a convolucional tem mais parâmetros: ${f1.format(1 / ratio)} vezes a densa.`;
+    $('bDense').style.width = pct(dense) + '%';
+    $('bConv').style.width = pct(cv) + '%';
+    const key = Object.keys(PRESETS).find(p => PRESETS[p].every((v, i) => +$(ids[i]).value === v));
+    document.querySelectorAll('#presets .chip').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.p === key)));
+  }
+  (function ticks() {
+    const lab = { 1: '10', 3: '1 mil', 5: '100 mil', 7: '10 milhões', 9: '1 bilhão' };
+    $('ticks').innerHTML = Object.keys(lab).map(e => `<span style="left:${(e - LO) / (HI - LO) * 100}%">${lab[e]}</span>`).join('');
+  })();
+  ids.forEach(id => $(id).addEventListener('input', renderTab3));
+  $('presets').addEventListener('click', (e) => { const b = e.target.closest('.chip'); if (!b) return; applyPreset(b.dataset.p); renderTab3(); });
+  applyPreset('imagenet');
+
+
+  // ---------- aba matriz (densa → convolução) ----------
+  const M = 8;
+  const SUB = ['₁', '₂', '₃', '₄', '₅', '₆', '₇', '₈'];
+  const MX = { local: false, shared: false, row: 3, x: [0, 0, 1, 1, 1, 1, 0, 0] };
+  const RAW = (() => { const R = rng(41); const a = []; for (let i = 0; i < M; i++) { a.push([]); for (let j = 0; j < M; j++) a[i].push((Math.round((R() * 2 - 1) * 10) / 10) || 0.1); } a[1][0] = -1; a[0][0] = 0; a[0][1] = 1; return a; })();
+  const mixRGB = (a, b, t) => [0, 1, 2].map(i => Math.round(a[i] + (b[i] - a[i]) * t));
+  function mxWeights() {
+    const W = [];
+    for (let i = 0; i < M; i++) {
+      W.push([]);
+      for (let j = 0; j < M; j++) {
+        if (MX.local && Math.abs(j - i) > 1) { W[i].push(null); continue; }
+        const d = j - i;
+        W[i].push(MX.shared ? RAW[Math.max(0, -d)][Math.max(0, d)] : RAW[i][j]);
+      }
+    }
+    return W;
+  }
+  const mxMode = () => MX.local && MX.shared ? 'both' : MX.local ? 'local' : MX.shared ? 'shared' : 'dense';
+  const MXMSG = {
+    dense: 'Cada neurônio de saída olha os 8 pixels, com pesos próprios: 64 números para aprender. Nada aqui sabe que pixels vizinhos têm relação.',
+    local: 'Cada neurônio só olha o próprio pixel e os 2 vizinhos. Fora da faixa os pesos são zero e nem precisam ser guardados. Ainda assim, cada linha tem os seus 3 pesos.',
+    shared: 'O peso passa a depender só da distância entre saída e entrada: cada diagonal repete o mesmo número. Uma borda é detectada pela mesma regra à esquerda ou à direita.',
+    both: 'Sobraram 3 números, repetidos ao longo da faixa: é um filtro 1×3 deslizando pela entrada. Com x em degrau, ele responde +1 onde a borda sobe e −1 onde desce. Uma camada convolucional é uma camada densa com esses dois cortes.'
+  };
+  const f1s = (v) => f1.format(Math.abs(v) < 0.05 ? 0 : v);
+  const MXCOUNT = { dense: 64, local: 22, shared: 15, both: 3 };
+  const MXSCALE = { dense: '2,5 bilhões', local: '451.584', shared: '201.601', both: '9' };
+  let MXG = null; // geometria do último desenho
+  function renderMatriz() {
+    const cv = $('mxCv'); const w = cv.clientWidth; if (!w) return;
+    const units = M + 1.4 + 1 + 1.4 + 1;
+    const cell = Math.min(w / units, 46);
+    const top = cell * 0.9, h = top + M * cell + 2;
+    const dpr = window.devicePixelRatio || 1;
+    cv.style.height = h + 'px'; cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+    const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
+    const W = mxWeights();
+    const y = W.map(row => row.reduce((s, v, j) => s + (v === null ? 0 : v * MX.x[j]), 0));
+    const x0 = 0, xx = x0 + (M + 1.4) * cell, xy = xx + 2.4 * cell;
+    MXG = { cell, top, x0, xx, xy };
+    const font = getComputedStyle(document.documentElement).getPropertyValue('--font-mono');
+    const ink = hex(C.ink);
+    const label = (t, cx) => { ctx.fillStyle = C.ink; ctx.font = `600 ${Math.round(cell * 0.42)}px ${font}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(t, cx, top * 0.45); };
+    label('W', x0 + M * cell / 2); label('x', xx + cell / 2); label('y', xy + cell / 2);
+    ctx.fillStyle = C.ink; ctx.font = `600 ${Math.round(cell * 0.55)}px ${font}`;
+    ctx.fillText('·', x0 + (M + 0.7) * cell, top + M * cell / 2); ctx.fillText('=', xx + 1.7 * cell, top + M * cell / 2);
+    const cellText = (v, px, py, rgb, int) => {
+      const lum = (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) / 255;
+      ctx.fillStyle = lum > 0.55 ? '#1f1a1b' : '#ffffff';
+      ctx.font = `500 ${Math.round(cell * 0.3)}px ${font}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(int ? String(v) : f1s(v), px + cell / 2, py + cell / 2 + 1);
+    };
+    const fillCell = (v, px, py, scale) => {
+      const t = Math.max(-1, Math.min(1, v / scale));
+      const rgb = t >= 0 ? mixRGB(C.off, C.pos, t) : mixRGB(C.off, C.neg, -t);
+      ctx.fillStyle = `rgb(${rgb})`; ctx.fillRect(px + 1, py + 1, cell - 2, cell - 2);
+      cellText(v, px, py, rgb);
+    };
+    for (let i = 0; i < M; i++) for (let j = 0; j < M; j++) {
+      const px = x0 + j * cell, py = top + i * cell, v = W[i][j];
+      if (v === null) { ctx.strokeStyle = C.line; ctx.lineWidth = 1; ctx.strokeRect(px + 1.5, py + 1.5, cell - 3, cell - 3); continue; }
+      fillCell(v, px, py, 1);
+    }
+    const ys = Math.max(1, ...y.map(Math.abs));
+    for (let i = 0; i < M; i++) {
+      const py = top + i * cell;
+      const rgbx = mixRGB(C.off, C.on, MX.x[i]); ctx.fillStyle = `rgb(${rgbx})`; ctx.fillRect(xx + 1, py + 1, cell - 2, cell - 2); cellText(MX.x[i], xx, py, rgbx, true);
+      fillCell(y[i], xy, py, ys);
+    }
+    // destaque da linha escolhida
+    const r = MX.row, py = top + r * cell;
+    ctx.strokeStyle = C.ink; ctx.lineWidth = 2.5;
+    ctx.strokeRect(x0 + 1, py + 1, M * cell - 2, cell - 2);
+    ctx.strokeRect(xy + 1, py + 1, cell - 2, cell - 2);
+    ctx.strokeStyle = C.accent;
+    W[r].forEach((v, j) => { if (v !== null && v !== 0) ctx.strokeRect(xx + 1.5, top + j * cell + 1.5, cell - 3, cell - 3); });
+    // conta
+    const terms = [], nums = [];
+    W[r].forEach((v, j) => { if (v === null) return; terms.push(`${f1s(v)}·x${SUB[j]}`); nums.push(`${f1s(v)}·${MX.x[j]}`); });
+    $('mxCalc').innerHTML = `y${SUB[r]} = ${terms.join(' + ')}<br>&nbsp;&nbsp;&nbsp;= ${nums.join(' + ')} = <b>${f1s(y[r])}</b>`;
+    const m = mxMode();
+    $('mxCount').textContent = MXCOUNT[m];
+    document.querySelectorAll('#mxLadder div').forEach(d => d.classList.toggle('on', d.dataset.m === m));
+    $('mxScale').innerHTML = `<span>Na escala de uma foto 224×224 (1 canal de entrada, 1 de saída):</span><span><b>${MXSCALE[m]}</b> pesos</span>`;
+    $('mxMsg').textContent = MXMSG[m];
+  }
+  $('mxToggles').addEventListener('click', (e) => {
+    const b = e.target.closest('.chip'); if (!b) return;
+    MX[b.dataset.t] = !MX[b.dataset.t]; b.setAttribute('aria-pressed', String(MX[b.dataset.t])); renderMatriz();
+  });
+  const mxCv = $('mxCv');
+  function mxHit(ev) {
+    if (!MXG) return null;
+    const rect = mxCv.getBoundingClientRect(); const px = ev.clientX - rect.left, py = ev.clientY - rect.top;
+    const i = Math.floor((py - MXG.top) / MXG.cell); if (i < 0 || i >= M) return null;
+    const inX = px >= MXG.xx && px < MXG.xx + MXG.cell;
+    return { i, inX };
+  }
+  mxCv.addEventListener('pointermove', (ev) => { const h = mxHit(ev); if (h && !h.inX && h.i !== MX.row) { MX.row = h.i; renderMatriz(); } });
+  mxCv.addEventListener('pointerdown', (ev) => { const h = mxHit(ev); if (!h) return; if (h.inX) MX.x[h.i] = 1 - MX.x[h.i]; else MX.row = h.i; renderMatriz(); });
+  mxCv.addEventListener('keydown', (ev) => {
+    if (ev.key === 'ArrowUp' || ev.key === 'ArrowDown') { ev.preventDefault(); MX.row = Math.max(0, Math.min(M - 1, MX.row + (ev.key === 'ArrowUp' ? -1 : 1))); renderMatriz(); }
+  });
+
+  // ---------- aba deslocar ----------
+  const SH = { dx: 0, dy: 0, stride: false };
+  function shift(src, dx, dy, n = N) {
+    const o = new Float32Array(n * n);
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+      const rr = r - dy, cc = c - dx;
+      if (rr >= 0 && rr < n && cc >= 0 && cc < n) o[r * n + c] = src[rr * n + cc];
+    }
+    return o;
+  }
+  function convS2(src, k) {
+    const n = N / 2, out = new Float32Array(n * n);
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+      let s = 0;
+      for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) {
+        const rr = 2 * r + a - 1, cc = 2 * c + b - 1;
+        if (rr >= 0 && rr < N && cc >= 0 && cc < N) s += src[rr * N + cc] * k[a * 3 + b];
+      }
+      out[r * n + c] = s;
+    }
+    return out;
+  }
+  const argmax = (a) => { let m = -Infinity, at = 0; a.forEach((v, i) => { if (v > m) { m = v; at = i; } }); return [m, at]; };
+  function renderShift() {
+    const st = SH.stride, n = st ? N / 2 : N, f = st ? convS2 : conv;
+    const moved = shift(S.img, SH.dx, SH.dy);
+    const base = f(S.img, S.k);
+    const A = f(moved, S.k);
+    const bdx = st ? Math.trunc(SH.dx / 2) : SH.dx, bdy = st ? Math.trunc(SH.dy / 2) : SH.dy;
+    const B = shift(base, bdx, bdy, n);
+    const D = A.map((v, i) => v - B[i]);
+    const sc = maxAbs(base, A);
+    drawGrid($('shImg'), moved, grayColor);
+    const [mA, iA] = argmax(A), [m0] = argmax(base);
+    drawGrid($('shA'), A, divColor(sc), (ctx, cell) => box(ctx, cell, Math.floor(iA / n), iA % n, 1, C.ink, 2), n);
+    drawGrid($('shB'), B, divColor(sc), null, n);
+    drawGrid($('shD'), D, divColor(sc), null, n);
+    const dmax = maxAbs(D) === 1 && D.every(v => Math.abs(v) < 1e-6) ? 0 : Math.max(...D.map(Math.abs));
+    $('shTxt').textContent = `Deslocamento: ${SH.dx} px na horizontal, ${SH.dy} px na vertical`;
+    if (st) $('shTxt').textContent += ` · no mapa 14×14, o caminho B anda ${bdx} e ${bdy} (metade, sem a fração)`;
+    $('shDiff').innerHTML = `Maior diferença entre A e B: <span class="${dmax < 0.005 ? 'ok' : ''}">${f2.format(dmax)}</span>`;
+    $('shMax').innerHTML = `Maior ativação do mapa A: ${f2.format(mA)} (sem deslocamento: ${f2.format(m0)}) · linha ${Math.floor(iA / n) + 1}, coluna ${iA % n + 1}`;
+    let msg;
+    if (!st) msg = (SH.dx || SH.dy)
+      ? 'A e B são iguais: deslocar e filtrar dá o mesmo que filtrar e deslocar. Isso é equivariância à translação. O maior valor do mapa continua o mesmo, só muda de lugar: um max pooling sobre o mapa inteiro diria "tem essa borda" em qualquer posição (invariância).'
+      : 'Use as setas para mover o desenho. Diferenças só aparecem se o desenho encostar na borda da imagem.';
+    else msg = (SH.dx % 2 || SH.dy % 2)
+      ? 'Com stride 2 e deslocamento ímpar, A e B não batem: mover a imagem 1 pixel equivaleria a mover o mapa meio pixel, e meio pixel não existe. O mapa muda de forma, não só de lugar, e o maior valor também muda. Redes reais têm vários strides e poolings, por isso podem mudar de resposta com deslocamentos de 1 pixel (Azulay & Weiss, 2019; Zhang, 2019).'
+      : 'Com stride 2 o mapa tem 14×14. Deslocamentos pares ainda batem (2 pixels na imagem = 1 no mapa). Agora tente um deslocamento ímpar.';
+    $('shMsg').textContent = msg;
+  }
+  document.querySelector('#deslocar .dpad').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    const [ddx, ddy] = b.dataset.d.split(',').map(Number);
+    if (!ddx && !ddy) { SH.dx = 0; SH.dy = 0; } else { SH.dx = Math.max(-8, Math.min(8, SH.dx + ddx)); SH.dy = Math.max(-8, Math.min(8, SH.dy + ddy)); }
+    renderShift();
+  });
+  $('shStride').addEventListener('click', () => { SH.stride = !SH.stride; $('shStride').setAttribute('aria-pressed', String(SH.stride)); renderShift(); });
+
+  // ---------- abas e hash ----------
+  const TABS = ['matriz', 'filtro', 'deslocar', 'custo', 'embaralhar'];
+  function show(name) {
+    if (!TABS.includes(name)) name = 'matriz';
+    TABS.forEach(t => { $(t).hidden = t !== name; $('tab-' + t).setAttribute('aria-selected', String(t === name)); });
+    if (name !== 'filtro') stopPlay();
+    renderAll();
+  }
+  document.querySelector('.tabs').addEventListener('click', (e) => {
+    const b = e.target.closest('.tab'); if (!b) return;
+    const name = b.getAttribute('aria-controls');
+    if (location.hash !== '#' + name) location.hash = name; else show(name);
+  });
+  window.addEventListener('hashchange', () => show(location.hash.slice(1)));
+
+  function renderAll() {
+    if (!$('matriz').hidden) renderMatriz();
+    if (!$('deslocar').hidden) renderShift();
+    if (!$('filtro').hidden) renderTab1();
+    if (!$('embaralhar').hidden) renderTab2();
+    if (!$('custo').hidden) renderTab3();
+  }
+  const retheme = () => { readTokens(); renderAll(); };
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', retheme);
+  new MutationObserver(retheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(renderAll, 80); });
+
+  readTokens(); syncKernelInputs();
+  show(location.hash.slice(1) || 'matriz');
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(renderAll);
+})();
+</script>
+
+</body>
+</html>

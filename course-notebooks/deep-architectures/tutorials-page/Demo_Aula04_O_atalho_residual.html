@@ -1,0 +1,496 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>O atalho residual</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Source+Sans+3:wght@400;600&display=swap">
+<style>
+/* Três abas: com e sem atalho (rede calculada ao vivo), 2^n caminhos (Veit et al.), tire um bloco (lesão medida em redes pré-treinadas) */
+:root {
+  --bg: #f7f5f5; --surface: #ffffff; --ink: #1f1a1b; --muted: #655c5e; --line: #e3dcde;
+  --accent: #db1e2f; --accent-soft: #fbe3e5; --on-accent: #ffffff; --neg: #1d6b86; --neg-soft: #e2f0f5;
+  --c1: #3c78d8; --c2: #6aa84f; --c3: #e69138; --c4: #8e7cc3; --ok: #3f8a3a; --ok-soft: #e6f2e4;
+  --font-display: "Barlow Semi Condensed", "Arial Narrow", Arial, sans-serif;
+  --font-body: "Source Sans 3", "Segoe UI", Arial, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+  --radius: 10px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #131011; --surface: #1c1819; --ink: #f2eded; --muted: #a89ea0; --line: #352e30;
+    --accent: #ff5465; --accent-soft: #3b1c20; --on-accent: #1a0a0c; --neg: #58b8d8; --neg-soft: #15303a;
+    --c1: #6f9fe8; --c2: #8cc46f; --c3: #f0a95e; --c4: #ab9cdb; --ok: #7cc474; --ok-soft: #1c3320; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #131011; --surface: #1c1819; --ink: #f2eded; --muted: #a89ea0; --line: #352e30;
+  --accent: #ff5465; --accent-soft: #3b1c20; --on-accent: #1a0a0c; --neg: #58b8d8; --neg-soft: #15303a;
+  --c1: #6f9fe8; --c2: #8cc46f; --c3: #f0a95e; --c4: #ab9cdb; --ok: #7cc474; --ok-soft: #1c3320; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 16px; line-height: 1.5; margin: 0; }
+.wrap { max-width: 1120px; margin: 0 auto; padding-block: 28px 48px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 24px; }
+header { display: grid; gap: 6px; }
+.eyebrow { font-size: 12.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.eyebrow b { color: var(--accent); font-weight: 600; }
+h1 { font-family: var(--font-display); font-weight: 700; font-size: clamp(34px, 6vw, 52px); line-height: 1.02; margin: 0; text-wrap: balance; }
+.lede { margin: 0; color: var(--muted); max-width: 66ch; }
+h2 { font-family: var(--font-display); font-weight: 600; font-size: 24px; margin: 0; line-height: 1.15; text-wrap: balance; }
+h3 { font-family: var(--font-display); font-weight: 600; font-size: 18px; margin: 0; letter-spacing: .01em; }
+p { margin: 0; }
+.tabs { display: flex; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--line); padding-bottom: 12px; }
+.tab { font: 600 15px/1 var(--font-body); color: var(--ink); background: transparent; border: 1px solid var(--line); border-radius: 999px; padding: 10px 16px; cursor: pointer; display: inline-flex; gap: 8px; align-items: center; }
+.tab .n { font-family: var(--font-mono); font-size: 12px; color: var(--muted); }
+.tab[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.tab[aria-selected="true"] .n { color: var(--on-accent); }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.panel { display: grid; gap: 18px; }
+.intro { display: grid; gap: 6px; max-width: 76ch; }
+.intro p { color: var(--muted); }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; display: grid; gap: 12px; min-width: 0; align-content: start; }
+.cap { font-size: 14px; color: var(--muted); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { font: 600 13.5px/1 var(--font-body); padding: 8px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); cursor: pointer; }
+.chip[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.chip .sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.btn { font: 600 14.5px/1 var(--font-body); padding: 11px 16px; border-radius: 8px; border: 1px solid var(--accent); background: transparent; color: var(--accent); cursor: pointer; justify-self: start; }
+.controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px 18px; align-items: end; }
+.field { display: grid; gap: 6px; }
+.field label { font-size: 14px; font-weight: 600; display: flex; justify-content: space-between; gap: 8px; }
+.field output { font-family: var(--font-mono); font-weight: 500; color: var(--accent); font-variant-numeric: tabular-nums; }
+input[type="range"] { width: 100%; accent-color: var(--accent); }
+select { font: 500 14px var(--font-body); padding: 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); width: 100%; }
+.duo { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+svg.chart { width: 100%; height: auto; display: block; overflow: visible; }
+svg text { font-family: var(--font-mono); fill: var(--muted); font-size: 11px; }
+.formula { font-family: var(--font-mono); font-size: 15px; font-variant-numeric: tabular-nums; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; overflow-wrap: anywhere; display: grid; gap: 4px; }
+.formula .res { font-size: 22px; font-weight: 500; color: var(--accent); }
+.verdict { font-size: 15px; background: var(--bg); border-left: 4px solid var(--muted); padding: 10px 12px; border-radius: 0 8px 8px 0; }
+.verdict.some { border-color: var(--neg); background: var(--neg-soft); }
+.verdict.explode { border-color: var(--accent); background: var(--accent-soft); }
+.verdict.ok { border-color: var(--ok); background: var(--ok-soft); }
+.big { font-family: var(--font-display); font-weight: 700; font-size: clamp(28px, 4.6vw, 40px); line-height: 1.05; font-variant-numeric: tabular-nums; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+.stat { display: grid; gap: 2px; }
+.stat .lbl { font-size: 13.5px; color: var(--muted); }
+.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.note { font-size: 14px; color: var(--muted); max-width: 84ch; }
+.hgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
+.hcell { display: grid; gap: 2px; }
+.hcell .t { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; font-family: var(--font-mono); }
+.hcell svg { width: 100%; height: 46px; display: block; background: var(--bg); border-radius: 4px; }
+table.res { border-collapse: collapse; font-size: 14px; width: 100%; }
+table.res th, table.res td { border-bottom: 1px solid var(--line); padding: 6px; text-align: right; font-variant-numeric: tabular-nums; }
+table.res th:first-child, table.res td:first-child { text-align: left; }
+table.res td { font-family: var(--font-mono); }
+sup { font-size: 70%; line-height: 0; }
+footer { font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 14px; }
+@media (max-width: 860px) { .duo { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header>
+    <div class="eyebrow"><b>Aula 4</b> · Arquiteturas Profundas e Representação de Dados · CIn.AI</div>
+    <h1>O atalho residual</h1>
+    <p class="lede">Três experimentos sobre a ideia que levou as redes de 22 para 152 camadas: somar a entrada à saída de cada bloco, y = x + F(x).</p>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="Experimentos">
+    <button class="tab" role="tab" id="tab-atalho" aria-controls="atalho" aria-selected="true"><span class="n">1</span>Com e sem atalho</button>
+    <button class="tab" role="tab" id="tab-caminhos" aria-controls="caminhos" aria-selected="false"><span class="n">2</span>Os caminhos</button>
+    <button class="tab" role="tab" id="tab-lesao" aria-controls="lesao" aria-selected="false"><span class="n">3</span>Tire um bloco</button>
+  </nav>
+
+  <!-- ABA 1 · COM E SEM ATALHO -->
+  <section class="panel" id="atalho" role="tabpanel" aria-labelledby="tab-atalho">
+    <div class="intro">
+      <h2>O mesmo empilhamento, com e sem o atalho</h2>
+      <p>Uma rede densa com blocos de duas camadas de 128 neurônios, calculada aqui no navegador. Sem atalho, cada bloco faz h ← f(W₂ f(W₁ h)). Com atalho, h ← h + W₂ f(W₁ h): o bloco soma o que calculou à própria entrada.</p>
+    </div>
+    <div class="chips" id="aPresets">
+      <button class="chip" data-r="0" data-a="sigmoide" data-i="xavier" data-z="0">Sigmoide, sem atalho</button>
+      <button class="chip" data-r="1" data-a="sigmoide" data-i="xavier" data-z="0">Sigmoide, com atalho</button>
+      <button class="chip" data-r="0" data-a="relu" data-i="pequena" data-z="0">ReLU, pesos pequenos, sem atalho</button>
+      <button class="chip" data-r="1" data-a="relu" data-i="pequena" data-z="0">ReLU, pesos pequenos, com atalho</button>
+      <button class="chip" data-r="1" data-a="relu" data-i="he" data-z="0">ReLU + He, com atalho</button>
+      <button class="chip" data-r="1" data-a="relu" data-i="he" data-z="1">ReLU + He, ramo começa em zero</button>
+    </div>
+    <div class="card controls">
+      <div class="field"><label for="aL">Blocos <output id="oAL"></output></label><input type="range" id="aL" min="2" max="30" step="1"></div>
+      <div class="field"><label for="aA">Ativação</label>
+        <select id="aA"><option value="sigmoide">Sigmoide</option><option value="tanh">tanh</option><option value="relu">ReLU</option></select></div>
+      <div class="field"><label for="aI">Inicialização dos pesos</label>
+        <select id="aI"><option value="pequena">Pequena: desvio 0,01</option><option value="xavier">Xavier: desvio 1/√n</option><option value="he">He: desvio √(2/n)</option></select></div>
+      <div class="field"><label>Atalho</label>
+        <div class="chips"><button class="chip" id="aR" aria-pressed="false">y = x + F(x)</button><button class="chip" id="aZ" aria-pressed="false">Ramo começa em zero</button></div></div>
+    </div>
+    <div class="stats card">
+      <div class="stat"><span class="lbl">Desvio do sinal no último bloco</span><span class="big mono" id="aStd"></span></div>
+      <div class="stat"><span class="lbl">Gradiente do bloco 1 ÷ gradiente do último</span><span class="big mono" id="aRatio"></span></div>
+      <div class="verdict" id="aVerdict"></div>
+    </div>
+    <div class="duo">
+      <div class="card">
+        <h3>O sinal depois de cada bloco (para a frente)</h3>
+        <div class="hgrid" id="aHist"></div>
+        <p class="cap">Histograma do sinal na saída de cada bloco, com o desvio padrão. A escala de cada quadro se ajusta aos valores.</p>
+      </div>
+      <div class="card">
+        <h3>Tamanho do gradiente de cada bloco (para trás)</h3>
+        <svg class="chart" id="aSvg" viewBox="0 0 460 300" role="img" aria-label="Norma do gradiente dos pesos por bloco, em escala logarítmica"></svg>
+        <p class="cap">Norma do gradiente dos pesos de cada bloco (as duas camadas juntas), em escala logarítmica. Faixa verde: de 0,0001 a 10. Azul: minúsculo ou muito menor que o do último bloco. Vermelho: grande demais.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ABA 2 · 2^n CAMINHOS -->
+  <section class="panel" id="caminhos" role="tabpanel" aria-labelledby="tab-caminhos" hidden>
+    <div class="intro">
+      <h2>Cada atalho dobra o número de caminhos</h2>
+      <p>Em cada bloco, o sinal pode passar pelo ramo F ou pular pelo atalho. Com n blocos, há 2<sup>n</sup> caminhos da entrada até a saída, de comprimentos diferentes. Uma rede sem atalho tem um caminho só (Veit, Wilber & Belongie, 2016).</p>
+    </div>
+    <div class="card controls">
+      <div class="field"><label for="cN">Blocos residuais (n) <output id="oCN"></output></label><input type="range" id="cN" min="1" max="60" step="1"></div>
+      <div class="field"><label for="cRho">Quanto um bloco encolhe o gradiente que passa pelo ramo <output id="oRho"></output></label><input type="range" id="cRho" min="0.05" max="1" step="0.01"></div>
+      <button class="btn" id="cLesao" aria-pressed="false">Tirar um bloco</button>
+    </div>
+    <div class="duo">
+      <div class="card">
+        <h3 id="cTitulo">Os caminhos</h3>
+        <div id="cLista" class="mono" style="font-size:13.5px; display:grid; gap:4px"></div>
+        <svg class="chart" id="cSvg" viewBox="0 0 560 280" role="img" aria-label="Distribuição do comprimento dos caminhos e da contribuição para o gradiente"></svg>
+        <p class="cap">Barras: fração dos caminhos com cada comprimento (quantos ramos F atravessam). Linha vermelha: de onde vem o gradiente, num modelo simplificado em que cada ramo atravessado multiplica o gradiente pelo fator escolhido e cada atalho multiplica por 1.</p>
+      </div>
+      <div class="card">
+        <div class="stats">
+          <div class="stat"><span class="lbl">Caminhos da entrada à saída</span><span class="big mono" id="cTot"></span></div>
+          <div class="stat"><span class="lbl">Rede sem atalho, mesma profundidade</span><span class="big mono">1</span></div>
+        </div>
+        <div class="verdict" id="cVerdict"></div>
+        <p class="note" id="cNota"></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ABA 3 · TIRE UM BLOCO -->
+  <section class="panel" id="lesao" role="tabpanel" aria-labelledby="tab-lesao" hidden>
+    <div class="intro">
+      <h2>Tire um bloco da ResNet, ou uma camada da VGG</h2>
+      <p>Duas redes treinadas no CIFAR-10. Clique num bloco para removê-lo e veja o acerto, medido em 2 mil imagens de teste. Na ResNet-56, remover um bloco deixa só o atalho. Na VGG-16, só dá para remover as camadas que não mudam o número de canais.</p>
+    </div>
+    <div class="card">
+      <h3>ResNet-56: 27 blocos residuais</h3>
+      <div class="chips" id="lRes"></div>
+      <h3>VGG-16: 13 camadas convolucionais</h3>
+      <div class="chips" id="lVgg"></div>
+    </div>
+    <div class="duo">
+      <div class="card">
+        <h3>Acerto depois de tirar cada peça</h3>
+        <svg class="chart" id="lSvg" viewBox="0 0 560 300" role="img" aria-label="Acerto após remover cada bloco da ResNet-56 e cada camada da VGG-16"></svg>
+        <p class="cap" id="lCap"></p>
+      </div>
+      <div class="card">
+        <div class="stats">
+          <div class="stat"><span class="lbl" id="lSelLbl">Escolha um bloco ou uma camada</span><span class="big mono" id="lSel">—</span></div>
+        </div>
+        <div class="verdict" id="lVerdict"></div>
+        <h3>Tirando vários blocos da ResNet-56</h3>
+        <svg class="chart" id="lKSvg" viewBox="0 0 400 220" role="img" aria-label="Acerto da ResNet-56 ao remover vários blocos de uma vez"></svg>
+        <p class="cap">Média de 5 sorteios de blocos (sem os que reduzem o tamanho do mapa). O acerto cai aos poucos, como num comitê que perde membros.</p>
+      </div>
+    </div>
+  </section>
+
+  <footer>Especialização em Deep Learning · CIn.AI · Centro de Informática, UFPE · Demo da aula 4 · Arquiteturas Profundas e Representação de Dados. Redes pré-treinadas: chenyaofo/pytorch-cifar-models (BSD-3).</footer>
+</div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const NS = 'http://www.w3.org/2000/svg';
+  const nf = (d) => new Intl.NumberFormat('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
+  const SUP = { '-': '⁻', '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹' };
+  function sci(x, html) {
+    if (!isFinite(x)) return 'infinito';
+    if (x === 0) return '0';
+    const ax = Math.abs(x);
+    if (ax >= 0.01 && ax < 10000) return nf(ax >= 100 ? 0 : ax >= 1 ? 2 : 3).format(x);
+    const e = Math.floor(Math.log10(ax)); const m = x / Math.pow(10, e);
+    const ms = nf(1).format(m);
+    const es = html ? '<sup>' + String(e).replace('-', '−') + '</sup>' : String(e).split('').map(c => SUP[c]).join('');
+    return (ms === '1,0' ? '' : ms + ' × ') + '10' + es;
+  }
+  function el(tag, attrs, parent, text) {
+    const e = document.createElementNS(NS, tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    if (text !== undefined) e.textContent = text;
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  let T = {};
+  function tokens() {
+    const cs = getComputedStyle(document.documentElement);
+    ['ink', 'muted', 'line', 'accent', 'neg', 'ok', 'c1', 'c2', 'c3', 'c4', 'bg', 'surface', 'ok-soft', 'accent-soft'].forEach(k => T[k] = cs.getPropertyValue('--' + k).trim());
+  }
+  function logAxis(svg, x0, x1, y0, y1, emin, emax, step) {
+    const ys = (e) => y1 - (e - emin) / (emax - emin) * (y1 - y0);
+    for (let e = emin; e <= emax; e += step) {
+      el('line', { x1: x0, x2: x1, y1: ys(e), y2: ys(e), stroke: T.line, 'stroke-width': 1 }, svg);
+      const t = el('text', { x: x0 - 6, y: ys(e) + 4, 'text-anchor': 'end' }, svg, '10');
+      el('tspan', { 'baseline-shift': 'super', 'font-size': '8' }, t, String(e).replace('-', '−'));
+    }
+    return ys;
+  }
+
+  /* ---------- ABA 1: rede densa com e sem atalho ---------- */
+  const N = 128, B = 64, K = 10;
+  const S = { L: 12, a: 'sigmoide', i: 'xavier', r: false, z: false, seed: 11 };
+  function rng(seed) { let a = seed >>> 0; return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  function gauss(r) { let u = 0; while (u === 0) u = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * r()); }
+  const act = { sigmoide: (z) => 1 / (1 + Math.exp(-z)), tanh: Math.tanh, relu: (z) => z > 0 ? z : 0 };
+  const dact = { sigmoide: (z, a) => a * (1 - a), tanh: (z, a) => 1 - a * a, relu: (z) => z > 0 ? 1 : 0 };
+  function matmul(H, W, out) {   // out[b, j] = Σ_i H[b, i] W[i, j]
+    out.fill(0);
+    for (let b = 0; b < B; b++) { const hb = b * N; for (let i = 0; i < N; i++) { const h = H[hb + i]; if (h === 0) continue; const wi = i * N; for (let j = 0; j < N; j++) out[hb + j] += h * W[wi + j]; } }
+    return out;
+  }
+  function matmulT(D, W, out) {  // out[b, i] = Σ_j D[b, j] W[i, j]
+    for (let b = 0; b < B; b++) { const hb = b * N; for (let i = 0; i < N; i++) { let s = 0; const wi = i * N; for (let j = 0; j < N; j++) s += D[hb + j] * W[wi + j]; out[hb + i] = s; } }
+    return out;
+  }
+  function gradNorm(H, D) { let s = 0; for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) { let g = 0; for (let b = 0; b < B; b++) g += H[b * N + i] * D[b * N + j]; s += g * g; } return Math.sqrt(s); }
+  function simular() {
+    const r = rng(S.seed * 7919 + S.L * 31 + (S.r ? 1 : 0));
+    const X = new Float32Array(B * N); for (let k = 0; k < X.length; k++) X[k] = gauss(r);
+    const y = new Int32Array(B); for (let b = 0; b < B; b++) y[b] = Math.floor(r() * K);
+    const sd = { pequena: 0.01, xavier: Math.sqrt(1 / N), he: Math.sqrt(2 / N) }[S.i];
+    const W1 = [], W2 = [];
+    for (let l = 0; l < S.L; l++) {
+      const a = new Float32Array(N * N), c = new Float32Array(N * N);
+      for (let k = 0; k < a.length; k++) { a[k] = gauss(r) * sd; c[k] = gauss(r) * sd; }
+      if (S.r && S.z) c.fill(0);
+      W1.push(a); W2.push(c);
+    }
+    const Wo = new Float32Array(N * K); for (let k = 0; k < Wo.length; k++) Wo[k] = gauss(r) * Math.sqrt(1 / N);
+    const f = act[S.a], df = dact[S.a];
+    const Hs = [X], Z1 = [], A1 = [], Z2 = [];
+    for (let l = 0; l < S.L; l++) {
+      const H = Hs[l];
+      const z1 = matmul(H, W1[l], new Float32Array(B * N)); const a1 = new Float32Array(B * N); for (let k = 0; k < a1.length; k++) a1[k] = f(z1[k]);
+      const z2 = matmul(a1, W2[l], new Float32Array(B * N)); const h = new Float32Array(B * N);
+      for (let k = 0; k < h.length; k++) h[k] = S.r ? H[k] + z2[k] : f(z2[k]);
+      Z1.push(z1); A1.push(a1); Z2.push(z2); Hs.push(h);
+    }
+    const HL = Hs[S.L]; let dH = new Float32Array(B * N);
+    for (let b = 0; b < B; b++) {
+      const o = new Float64Array(K); for (let k = 0; k < K; k++) { let s = 0; for (let i = 0; i < N; i++) s += HL[b * N + i] * Wo[i * K + k]; o[k] = s; }
+      const m = Math.max(...o); let se = 0; for (let k = 0; k < K; k++) { o[k] = Math.exp(Math.max(-700, o[k] - m)); se += o[k]; }
+      for (let k = 0; k < K; k++) { const g = (o[k] / se - (k === y[b] ? 1 : 0)) / B; for (let i = 0; i < N; i++) dH[b * N + i] += g * Wo[i * K + k]; }
+    }
+    const gnorm = new Array(S.L).fill(0);
+    for (let l = S.L - 1; l >= 0; l--) {
+      const dZ2 = new Float32Array(B * N);
+      if (S.r) dZ2.set(dH); else { const hz = Hs[l + 1]; for (let k = 0; k < dZ2.length; k++) dZ2[k] = dH[k] * df(Z2[l][k], hz[k]); }
+      const dA1 = matmulT(dZ2, W2[l], new Float32Array(B * N));
+      const dZ1 = new Float32Array(B * N); for (let k = 0; k < dZ1.length; k++) dZ1[k] = dA1[k] * df(Z1[l][k], A1[l][k]);
+      gnorm[l] = Math.sqrt(gradNorm(Hs[l], dZ1) ** 2 + gradNorm(A1[l], dZ2) ** 2);   // as duas camadas do bloco
+      const dHin = matmulT(dZ1, W1[l], new Float32Array(B * N));
+      if (S.r) for (let k = 0; k < dHin.length; k++) dHin[k] += dH[k];
+      dH = dHin;
+    }
+    const stds = Hs.slice(1).map(A => { let m = 0; for (const v of A) m += v; m /= A.length; let s = 0; for (const v of A) s += (v - m) ** 2; return Math.sqrt(s / A.length); });
+    return { Hs: Hs.slice(1), stds, gnorm, std0: 1 };
+  }
+  let aPend = 0;
+  function renderA() {
+    $('oAL').textContent = S.L; $('aA').value = S.a; $('aI').value = S.i; $('aL').value = S.L;
+    $('aR').setAttribute('aria-pressed', String(S.r)); $('aZ').setAttribute('aria-pressed', String(S.z)); $('aZ').disabled = !S.r;
+    document.querySelectorAll('#aPresets .chip').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.r === +S.r && b.dataset.a === S.a && b.dataset.i === S.i && +b.dataset.z === +(S.r && S.z))));
+    cancelAnimationFrame(aPend); aPend = requestAnimationFrame(desenharA);
+  }
+  function desenharA() {
+    tokens();
+    const R = simular();
+    const grid = $('aHist'); grid.replaceChildren();
+    R.Hs.forEach((A, l) => {
+      let lo = Infinity, hi = -Infinity; for (const v of A) { if (v < lo) lo = v; if (v > hi) hi = v; }
+      if (!isFinite(lo) || hi - lo < 1e-12) { lo -= 1; hi += 1; }
+      const nb = 24, h = new Array(nb).fill(0);
+      for (const v of A) { let k = Math.floor((v - lo) / (hi - lo) * nb); if (k >= nb) k = nb - 1; if (k < 0) k = 0; h[k]++; }
+      const mx = Math.max(...h);
+      const cell = document.createElement('div'); cell.className = 'hcell';
+      const t = document.createElement('div'); t.className = 't'; t.innerHTML = `<span>${l + 1}</span><span>${sci(R.stds[l], false)}</span>`;
+      const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', '0 0 96 46'); svg.setAttribute('preserveAspectRatio', 'none');
+      svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', `Bloco ${l + 1}, desvio ${sci(R.stds[l], false)}`);
+      h.forEach((c, k) => { const hh = c / mx * 42; el('rect', { x: k * 4 + 0.3, width: 3.4, y: 45 - hh, height: Math.max(hh, c > 0 ? 0.8 : 0), fill: T.c1 }, svg); });
+      cell.append(t, svg); grid.appendChild(cell);
+    });
+    const svg = $('aSvg'); svg.replaceChildren();
+    const x0 = 46, x1 = 452, y0 = 12, y1 = 262;
+    const es = R.gnorm.map(g => Math.log10(Math.max(g, 1e-30)));
+    const emin = Math.min(-12, Math.floor(Math.min(...es) / 4) * 4), emax = Math.max(4, Math.ceil(Math.max(...es) / 4) * 4);
+    const ys = logAxis(svg, x0, x1, y0, y1, emin, emax, 4);
+    el('rect', { x: x0, y: ys(1), width: x1 - x0, height: ys(-4) - ys(1), fill: T['ok-soft'] }, svg);
+    const bw = (x1 - x0) / S.L, eRef = es[S.L - 1];
+    es.forEach((e, l) => {
+      const d = e - eRef; const cor = d < -2 || e < -4 ? T.neg : d > 2 || e > 1 ? T.accent : T.ok;
+      el('rect', { x: x0 + l * bw + bw * 0.15, width: bw * 0.7, y: ys(e), height: Math.max(1, y1 - ys(e)), fill: cor, rx: 1.5 }, svg);
+    });
+    const st = S.L <= 15 ? 1 : 5;
+    for (let l = 1; l <= S.L; l++) if (l === 1 || l === S.L || l % st === 0) el('text', { x: x0 + (l - 0.5) * bw, y: y1 + 16, 'text-anchor': 'middle' }, svg, l);
+    el('text', { x: (x0 + x1) / 2, y: y1 + 32, 'text-anchor': 'middle' }, svg, 'bloco');
+    const ratio = R.gnorm[0] / R.gnorm[S.L - 1], sd = R.stds[S.L - 1], sd1 = R.stds[0];
+    $('aStd').innerHTML = sci(sd, true); $('aRatio').innerHTML = isFinite(ratio) ? sci(ratio, true) : '—';
+    let msg, cls;
+    if (!isFinite(sd) || sd > 30) { cls = 'explode'; msg = '<b>O sinal explode.</b> Cada bloco soma ao sinal um ramo do mesmo tamanho, e a variância cresce a cada bloco. É por isso que a ResNet usa BatchNorm, ou começa o ramo em zero.'; }
+    else if (sd < 1e-3) { cls = 'some'; msg = '<b>O sinal sumiu.</b> Sem atalho, cada bloco encolhe o sinal, e o gradiente dos pesos encolhe junto.'; }
+    else if (ratio < 1e-2) { cls = 'some'; msg = `<b>O gradiente some no caminho.</b> O primeiro bloco recebe um gradiente ${sci(1 / ratio, true)} vezes menor que o do último.`; }
+    else if (ratio > 1e2) { cls = 'explode'; msg = `<b>O gradiente explode no caminho.</b> O primeiro bloco recebe um gradiente ${sci(ratio, true)} vezes maior que o do último.`; }
+    else if (S.r) { cls = 'ok'; msg = '<b>Com o atalho, o gradiente chega inteiro.</b> Em cada bloco, a derivada é 1 (do atalho) mais a derivada do ramo: o "1" nunca some.'; }
+    else { cls = 'ok'; msg = '<b>Saudável.</b> Com esta escala e esta profundidade, o sinal e o gradiente atravessam. Aumente o número de blocos.'; }
+    $('aVerdict').className = 'verdict ' + cls; $('aVerdict').innerHTML = msg;
+  }
+  $('aL').addEventListener('input', (e) => { S.L = +e.target.value; renderA(); });
+  $('aA').addEventListener('change', (e) => { S.a = e.target.value; renderA(); });
+  $('aI').addEventListener('change', (e) => { S.i = e.target.value; renderA(); });
+  $('aR').addEventListener('click', () => { S.r = !S.r; if (!S.r) S.z = false; renderA(); });
+  $('aZ').addEventListener('click', () => { if (S.r) { S.z = !S.z; renderA(); } });
+  $('aPresets').addEventListener('click', (e) => { const b = e.target.closest('.chip'); if (b) { S.r = b.dataset.r === '1'; S.a = b.dataset.a; S.i = b.dataset.i; S.z = b.dataset.z === '1'; renderA(); } });
+
+  /* ---------- ABA 2: caminhos ---------- */
+  const P = { n: 3, rho: 0.25, lesao: false };
+  function comb(n, k) { let c = 1; for (let i = 1; i <= k; i++) c = c * (n - k + i) / i; return c; }
+  function renderC() {
+    tokens();
+    const n = P.n, nn = P.lesao ? n - 1 : n;
+    $('oCN').textContent = n; $('oRho').textContent = nf(2).format(P.rho); $('cN').value = n; $('cRho').value = P.rho;
+    $('cLesao').setAttribute('aria-pressed', String(P.lesao)); $('cLesao').textContent = P.lesao ? 'Devolver o bloco' : 'Tirar um bloco';
+    $('cTot').innerHTML = nn <= 30 ? new Intl.NumberFormat('pt-BR').format(Math.pow(2, nn)) : sci(Math.pow(2, nn), true);
+    // lista de caminhos para n pequeno
+    const lista = $('cLista'); lista.replaceChildren();
+    if (n <= 4) {
+      $('cTitulo').textContent = `Os ${Math.pow(2, nn)} caminhos` + (P.lesao ? ' (sem o bloco 1)' : '');
+      for (let m = 0; m < Math.pow(2, n); m++) {
+        const passa = []; for (let b = 0; b < n; b++) if (m >> b & 1) passa.push(b + 1);
+        const morto = P.lesao && passa.includes(1);
+        const d = document.createElement('div');
+        d.innerHTML = 'x → ' + (passa.length ? passa.map(b => `F<sub>${b}</sub>`).join(' → ') : '<i>só atalhos</i>') + ' → saída' + `<span style="color:var(--muted)"> · ${passa.length} ${passa.length === 1 ? 'ramo' : 'ramos'}</span>`;
+        if (morto) { d.style.textDecoration = 'line-through'; d.style.color = 'var(--muted)'; }
+        lista.appendChild(d);
+      }
+    } else $('cTitulo').textContent = 'Comprimento dos caminhos';
+    // histograma binomial e contribuição
+    const svg = $('cSvg'); svg.replaceChildren();
+    const x0 = 40, x1 = 548, y0 = 14, y1 = 240;
+    const frac = [], contrib = []; let tot = 0;
+    for (let k = 0; k <= nn; k++) { frac.push(comb(nn, k) / Math.pow(2, nn)); const c = comb(nn, k) * Math.pow(P.rho, k); contrib.push(c); tot += c; }
+    for (let k = 0; k <= nn; k++) contrib[k] /= tot;
+    const ymax = Math.max(...frac, ...contrib) * 1.1;
+    const xs = (k) => x0 + (k + 0.5) / (nn + 1) * (x1 - x0), ys = (v) => y1 - v / ymax * (y1 - y0), bw = (x1 - x0) / (nn + 1);
+    [0, 0.25, 0.5, 0.75, 1].forEach(f => { const v = ymax / 1.1 * f; el('line', { x1: x0, x2: x1, y1: ys(v), y2: ys(v), stroke: T.line }, svg); el('text', { x: x0 - 5, y: ys(v) + 4, 'text-anchor': 'end' }, svg, nf(0).format(v * 100) + '%'); });
+    frac.forEach((v, k) => el('rect', { x: xs(k) - bw * 0.4, width: Math.max(1, bw * 0.8), y: ys(v), height: y1 - ys(v), fill: T.c1, opacity: 0.75 }, svg));
+    el('path', { d: contrib.map((v, k) => (k ? 'L' : 'M') + xs(k).toFixed(1) + ',' + ys(v).toFixed(1)).join(''), fill: 'none', stroke: T.accent, 'stroke-width': 2.6 }, svg);
+    const step = nn <= 12 ? 1 : nn <= 30 ? 5 : 10;
+    for (let k = 0; k <= nn; k += step) el('text', { x: xs(k), y: y1 + 15, 'text-anchor': 'middle' }, svg, k);
+    el('text', { x: (x0 + x1) / 2, y: y1 + 32, 'text-anchor': 'middle' }, svg, 'quantos ramos F o caminho atravessa');
+    // intervalo com 90% do gradiente
+    let acc = 0, lo = 0, hi = nn; const cdf = contrib.map(v => (acc += v));
+    lo = cdf.findIndex(v => v >= 0.05); hi = cdf.findIndex(v => v >= 0.95);
+    const media = nn / 2;
+    $('cVerdict').className = 'verdict ' + (P.lesao ? 'ok' : '');
+    $('cVerdict').innerHTML = P.lesao
+      ? `<b>Sem um bloco, ainda sobram ${nn <= 30 ? new Intl.NumberFormat('pt-BR').format(Math.pow(2, nn)) : sci(Math.pow(2, nn), true)} caminhos</b>, a metade. Numa rede sem atalho, tirar uma camada corta o único caminho.`
+      : `<b>A maioria dos caminhos atravessa uns ${nf(0).format(media)} ramos</b>, mas, com fator ${nf(2).format(P.rho)}, 90% do gradiente vem de caminhos com ${lo} a ${hi} ramos: os curtos.`;
+    $('cNota').innerHTML = 'Veit, Wilber & Belongie (2016) mediram isso numa ResNet-110 (54 blocos): quase todo o gradiente vem de caminhos com 5 a 17 blocos. Com n = 54 e fator 0,25, este modelo simplificado dá um intervalo parecido. A rede funda se comporta como um comitê de redes rasas.';
+  }
+  $('cN').addEventListener('input', (e) => { P.n = +e.target.value; renderC(); });
+  $('cRho').addEventListener('input', (e) => { P.rho = +e.target.value; renderC(); });
+  $('cLesao').addEventListener('click', () => { P.lesao = !P.lesao; renderC(); });
+
+  /* ---------- ABA 3: lesão (medida) ---------- */
+  const LES = {"resnet56_base": 0.8315000087022781, "resnet56_lesoes": [{"bloco": "layer1.0", "reduz": false, "acc": 0.7440000027418137}, {"bloco": "layer1.1", "reduz": false, "acc": 0.8299999982118607}, {"bloco": "layer1.2", "reduz": false, "acc": 0.8119999915361404}, {"bloco": "layer1.3", "reduz": false, "acc": 0.8379999995231628}, {"bloco": "layer1.4", "reduz": false, "acc": 0.8300000131130219}, {"bloco": "layer1.5", "reduz": false, "acc": 0.8384999930858612}, {"bloco": "layer1.6", "reduz": false, "acc": 0.8110000044107437}, {"bloco": "layer1.7", "reduz": false, "acc": 0.7700000107288361}, {"bloco": "layer1.8", "reduz": false, "acc": 0.7985000014305115}, {"bloco": "layer2.0", "reduz": true, "acc": 0.2614999935030937}, {"bloco": "layer2.1", "reduz": false, "acc": 0.8144999891519547}, {"bloco": "layer2.2", "reduz": false, "acc": 0.8049999922513962}, {"bloco": "layer2.3", "reduz": false, "acc": 0.8175000101327896}, {"bloco": "layer2.4", "reduz": false, "acc": 0.8194999992847443}, {"bloco": "layer2.5", "reduz": false, "acc": 0.8224999904632568}, {"bloco": "layer2.6", "reduz": false, "acc": 0.8255000114440918}, {"bloco": "layer2.7", "reduz": false, "acc": 0.8355000019073486}, {"bloco": "layer2.8", "reduz": false, "acc": 0.8324999958276749}, {"bloco": "layer3.0", "reduz": true, "acc": 0.28299999609589577}, {"bloco": "layer3.1", "reduz": false, "acc": 0.8149999976158142}, {"bloco": "layer3.2", "reduz": false, "acc": 0.8095000088214874}, {"bloco": "layer3.3", "reduz": false, "acc": 0.8055000007152557}, {"bloco": "layer3.4", "reduz": false, "acc": 0.8040000051259995}, {"bloco": "layer3.5", "reduz": false, "acc": 0.8200000077486038}, {"bloco": "layer3.6", "reduz": false, "acc": 0.7664999961853027}, {"bloco": "layer3.7", "reduz": false, "acc": 0.7774999886751175}, {"bloco": "layer3.8", "reduz": false, "acc": 0.8149999976158142}], "vgg16_base": 0.87049999833107, "vgg16_lesoes": [{"camada": 1, "removivel": false}, {"camada": 2, "removivel": true, "acc": 0.11600000225007534}, {"camada": 3, "removivel": false}, {"camada": 4, "removivel": true, "acc": 0.12299999967217445}, {"camada": 5, "removivel": false}, {"camada": 6, "removivel": true, "acc": 0.09999999962747097}, {"camada": 7, "removivel": true, "acc": 0.11600000038743019}, {"camada": 8, "removivel": false}, {"camada": 9, "removivel": true, "acc": 0.1229999978095293}, {"camada": 10, "removivel": true, "acc": 0.08799999952316284}, {"camada": 11, "removivel": true, "acc": 0.11549999751150608}, {"camada": 12, "removivel": true, "acc": 0.11600000038743019}, {"camada": 13, "removivel": true, "acc": 0.10999999940395355}], "k": [{"k": 0, "acc": 0.8315000087022781, "min": 0.8315000087022781, "max": 0.8315000087022781}, {"k": 1, "acc": 0.7960000067949295, "min": 0.7440000027418137, "max": 0.8300000131130219}, {"k": 2, "acc": 0.7842000007629395, "min": 0.7275000065565109, "max": 0.8149999976158142}, {"k": 4, "acc": 0.6726999998092651, "min": 0.6180000007152557, "max": 0.7684999853372574}, {"k": 6, "acc": 0.6316000059247017, "min": 0.4560000076889992, "max": 0.7480000108480453}, {"k": 8, "acc": 0.5039999946951866, "min": 0.32349999248981476, "max": 0.6379999965429306}, {"k": 10, "acc": 0.3732000008225441, "min": 0.3010000064969063, "max": 0.4254999980330467}, {"k": 12, "acc": 0.2471000000834465, "min": 0.16499999910593033, "max": 0.34849999845027924}, {"k": 16, "acc": 0.19400000087916852, "min": 0.11099999956786633, "max": 0.22749999910593033}, {"k": 20, "acc": 0.1309000004082918, "min": 0.1100000012665987, "max": 0.17399999871850014}]};
+  const LS = { sel: null };
+  function renderL() {
+    tokens();
+    const base = { r: LES.resnet56_base, v: LES.vgg16_base };
+    const res = $('lRes'); res.replaceChildren();
+    LES.resnet56_lesoes.forEach((b, i) => {
+      const bt = document.createElement('button'); bt.className = 'chip'; bt.textContent = (b.reduz ? '↓' : '') + (i + 1);
+      bt.title = `Bloco ${i + 1}` + (b.reduz ? ' (reduz o tamanho do mapa)' : '');
+      bt.setAttribute('aria-pressed', String(LS.sel && LS.sel.t === 'r' && LS.sel.i === i));
+      bt.onclick = () => { LS.sel = (LS.sel && LS.sel.t === 'r' && LS.sel.i === i) ? null : { t: 'r', i }; renderL(); };
+      res.appendChild(bt);
+    });
+    const vg = $('lVgg'); vg.replaceChildren();
+    LES.vgg16_lesoes.forEach((c, i) => {
+      const bt = document.createElement('button'); bt.className = 'chip'; bt.textContent = 'conv ' + c.camada;
+      if (!c.removivel) { bt.disabled = true; bt.style.opacity = 0.45; bt.title = 'Muda o número de canais: não dá para remover sem quebrar a rede'; }
+      bt.setAttribute('aria-pressed', String(LS.sel && LS.sel.t === 'v' && LS.sel.i === i));
+      bt.onclick = () => { LS.sel = (LS.sel && LS.sel.t === 'v' && LS.sel.i === i) ? null : { t: 'v', i }; renderL(); };
+      vg.appendChild(bt);
+    });
+    // gráfico com todas as lesões
+    const svg = $('lSvg'); svg.replaceChildren();
+    const x0 = 44, x1 = 552, y0 = 14, y1 = 250, ys = (v) => y1 - v * (y1 - y0);
+    [0, 0.25, 0.5, 0.75, 1].forEach(v => { el('line', { x1: x0, x2: x1, y1: ys(v), y2: ys(v), stroke: T.line }, svg); el('text', { x: x0 - 5, y: ys(v) + 4, 'text-anchor': 'end' }, svg, nf(0).format(v * 100) + '%'); });
+    const rl = LES.resnet56_lesoes, vl = LES.vgg16_lesoes.filter(c => c.removivel);
+    const nTot = rl.length + vl.length + 2, bw = (x1 - x0) / nTot;
+    rl.forEach((b, i) => { const sel = LS.sel && LS.sel.t === 'r' && LS.sel.i === i; el('rect', { x: x0 + i * bw + bw * 0.12, width: bw * 0.76, y: ys(b.acc), height: y1 - ys(b.acc), fill: sel ? T.ink : T.c1, rx: 1.5 }, svg); });
+    const off = rl.length + 2;
+    vl.forEach((c, j) => { const iOrig = LES.vgg16_lesoes.indexOf(c); const sel = LS.sel && LS.sel.t === 'v' && LS.sel.i === iOrig; el('rect', { x: x0 + (off + j) * bw + bw * 0.12, width: bw * 0.76, y: ys(c.acc), height: y1 - ys(c.acc), fill: sel ? T.ink : T.accent, rx: 1.5 }, svg); });
+    el('line', { x1: x0, x2: x0 + rl.length * bw, y1: ys(base.r), y2: ys(base.r), stroke: T.c1, 'stroke-dasharray': '5 4' }, svg);
+    el('line', { x1: x0 + off * bw, x2: x1, y1: ys(base.v), y2: ys(base.v), stroke: T.accent, 'stroke-dasharray': '5 4' }, svg);
+    el('line', { x1: x0, x2: x1, y1: ys(0.1), y2: ys(0.1), stroke: T.muted, 'stroke-dasharray': '2 3' }, svg);
+    el('text', { x: x0 + rl.length * bw / 2, y: y1 + 18, 'text-anchor': 'middle' }, svg, 'ResNet-56: tirar um bloco');
+    el('text', { x: x0 + (off + vl.length / 2) * bw, y: y1 + 18, 'text-anchor': 'middle' }, svg, 'VGG-16: tirar uma camada');
+    el('text', { x: x0 + 4, y: ys(0.1) - 4, 'text-anchor': 'start' }, svg, 'chute: 10%');
+    $('lCap').innerHTML = `Linhas tracejadas: o acerto da rede inteira (ResNet-56 ${nf(1).format(base.r * 100)}%, VGG-16 ${nf(1).format(base.v * 100)}%, medidos em cópias JPEG das imagens de teste; nas imagens originais, 94,4% e 94,2%). Os dois blocos marcados com ↓ reduzem o tamanho do mapa: sem eles, sobra só uma convolução 1×1 no atalho.`;
+    // seleção
+    let lbl = 'Escolha um bloco ou uma camada', val = '—', msg = '', cls = 'verdict';
+    if (LS.sel && LS.sel.t === 'r') {
+      const b = rl[LS.sel.i]; lbl = `ResNet-56 sem o bloco ${LS.sel.i + 1}`; val = nf(1).format(b.acc * 100) + '%';
+      const queda = (base.r - b.acc) * 100;
+      cls = queda > 20 ? 'verdict explode' : 'verdict ok';
+      msg = queda > 20 ? `<b>Caiu ${nf(1).format(queda)} pontos.</b> Este bloco reduz o tamanho do mapa: o atalho dele não é a identidade, é uma convolução 1×1.` : `<b>Caiu só ${nf(1).format(Math.max(0, queda))} pontos.</b> Os outros 26 blocos continuam lá, e metade dos caminhos não passava por este.`;
+    } else if (LS.sel && LS.sel.t === 'v') {
+      const c = LES.vgg16_lesoes[LS.sel.i]; lbl = `VGG-16 sem a conv ${c.camada}`; val = nf(1).format(c.acc * 100) + '%';
+      cls = 'verdict explode'; msg = '<b>Virou chute.</b> Na VGG há um caminho só: tirar qualquer camada corta a rede ao meio.';
+    }
+    $('lSelLbl').textContent = lbl; $('lSel').textContent = val; $('lVerdict').className = cls; $('lVerdict').innerHTML = msg;
+    // várias lesões
+    const s2 = $('lKSvg'); s2.replaceChildren();
+    const kx0 = 40, kx1 = 390, ky0 = 10, ky1 = 180, kmax = Math.max(...LES.k.map(d => d.k)), kxs = (k) => kx0 + k / kmax * (kx1 - kx0), kys = (v) => ky1 - v * (ky1 - ky0);
+    [0, 0.5, 1].forEach(v => { el('line', { x1: kx0, x2: kx1, y1: kys(v), y2: kys(v), stroke: T.line }, s2); el('text', { x: kx0 - 5, y: kys(v) + 4, 'text-anchor': 'end' }, s2, nf(0).format(v * 100) + '%'); });
+    el('path', { d: LES.k.map((d, i) => (i ? 'L' : 'M') + kxs(d.k).toFixed(1) + ',' + kys(d.acc).toFixed(1)).join(''), fill: 'none', stroke: T.c1, 'stroke-width': 2.4 }, s2);
+    LES.k.forEach(d => el('circle', { cx: kxs(d.k), cy: kys(d.acc), r: 3.5, fill: T.c1 }, s2));
+    LES.k.forEach(d => { if ([0, 4, 8, 12, 16, 20].includes(d.k)) el('text', { x: kxs(d.k), y: ky1 + 15, 'text-anchor': 'middle' }, s2, d.k); });
+    el('text', { x: (kx0 + kx1) / 2, y: ky1 + 32, 'text-anchor': 'middle' }, s2, 'blocos removidos');
+  }
+
+  /* ---------- abas ---------- */
+  const TABS = ['atalho', 'caminhos', 'lesao'];
+  function show(name) {
+    if (!TABS.includes(name)) name = 'atalho';
+    TABS.forEach(t => { $(t).hidden = t !== name; $('tab-' + t).setAttribute('aria-selected', String(t === name)); });
+    renderAll();
+  }
+  function renderAll() { tokens(); if (!$('atalho').hidden) renderA(); if (!$('caminhos').hidden) renderC(); if (!$('lesao').hidden) renderL(); }
+  document.querySelector('.tabs').addEventListener('click', (e) => { const b = e.target.closest('.tab'); if (!b) return; const n = b.getAttribute('aria-controls'); if (location.hash !== '#' + n) location.hash = n; else show(n); });
+  window.addEventListener('hashchange', () => show(location.hash.slice(1)));
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', renderAll);
+  new MutationObserver(renderAll).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  show(location.hash.slice(1) || 'atalho');
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(renderAll);
+})();
+</script>
+
+</body>
+</html>

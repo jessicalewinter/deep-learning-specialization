@@ -1,0 +1,461 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Playground de convolução</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Source+Sans+3:wght@400;600&display=swap">
+</head>
+<body>
+<style>
+/* Três abas: dimensões (janela sobre a entrada), canais (volumes e contas), campo receptivo (pilha 1D + cachorro) */
+:root {
+  --bg: #f7f5f5; --surface: #ffffff; --ink: #1f1a1b; --muted: #655c5e; --line: #e3dcde;
+  --accent: #db1e2f; --accent-soft: #fbe3e5; --on-accent: #ffffff; --neg: #1d6b86;
+  --c1: #3c78d8; --c2: #6aa84f; --c3: #e69138; --c4: #8e7cc3;
+  --cell: #ffffff; --pad: #f0ebec;
+  --font-display: "Barlow Semi Condensed", "Arial Narrow", Arial, sans-serif;
+  --font-body: "Source Sans 3", "Segoe UI", Arial, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+  --radius: 10px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #131011; --surface: #1c1819; --ink: #f2eded; --muted: #a89ea0; --line: #352e30;
+    --accent: #ff5465; --accent-soft: #3b1c20; --on-accent: #1a0a0c; --neg: #58b8d8;
+    --c1: #6f9fe8; --c2: #8cc46f; --c3: #f0a95e; --c4: #ab9cdb; --cell: #231e1f; --pad: #2b2426; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #131011; --surface: #1c1819; --ink: #f2eded; --muted: #a89ea0; --line: #352e30;
+  --accent: #ff5465; --accent-soft: #3b1c20; --on-accent: #1a0a0c; --neg: #58b8d8;
+  --c1: #6f9fe8; --c2: #8cc46f; --c3: #f0a95e; --c4: #ab9cdb; --cell: #231e1f; --pad: #2b2426; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 16px; line-height: 1.5; margin: 0; }
+.wrap { max-width: 1120px; margin: 0 auto; padding-block: 28px 48px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 24px; }
+header { display: grid; gap: 6px; }
+.eyebrow { font-size: 12.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.eyebrow b { color: var(--accent); font-weight: 600; }
+h1 { font-family: var(--font-display); font-weight: 700; font-size: clamp(34px, 6vw, 52px); line-height: 1.02; margin: 0; text-wrap: balance; }
+.lede { margin: 0; color: var(--muted); max-width: 66ch; }
+h2 { font-family: var(--font-display); font-weight: 600; font-size: 24px; margin: 0; line-height: 1.15; text-wrap: balance; }
+h3 { font-family: var(--font-display); font-weight: 600; font-size: 18px; margin: 0; letter-spacing: .01em; }
+p { margin: 0; }
+.tabs { display: flex; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--line); padding-bottom: 12px; }
+.tab { font: 600 15px/1 var(--font-body); color: var(--ink); background: transparent; border: 1px solid var(--line); border-radius: 999px; padding: 10px 16px; cursor: pointer; display: inline-flex; gap: 8px; align-items: center; }
+.tab .n { font-family: var(--font-mono); font-size: 12px; color: var(--muted); }
+.tab[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.tab[aria-selected="true"] .n { color: var(--on-accent); }
+button:focus-visible, input:focus-visible, select:focus-visible, svg:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.panel { display: grid; gap: 18px; }
+.intro { display: grid; gap: 6px; max-width: 74ch; }
+.intro p { color: var(--muted); }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; display: grid; gap: 12px; min-width: 0; align-content: start; }
+.cap { font-size: 14px; color: var(--muted); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { font: 600 13.5px/1 var(--font-body); padding: 8px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); cursor: pointer; }
+.chip[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.btn { font: 600 14.5px/1 var(--font-body); padding: 11px 16px; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent); color: var(--on-accent); cursor: pointer; }
+.btn.ghost { background: transparent; color: var(--accent); }
+.controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px 18px; }
+.field { display: grid; gap: 6px; }
+.field label { font-size: 14px; font-weight: 600; display: flex; justify-content: space-between; gap: 8px; }
+.field output { font-family: var(--font-mono); font-weight: 500; color: var(--accent); font-variant-numeric: tabular-nums; }
+input[type="range"] { width: 100%; accent-color: var(--accent); }
+select { font: 500 14px var(--font-body); padding: 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+.duo { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+svg.board { width: 100%; height: auto; display: block; }
+svg text { font-family: var(--font-mono); }
+.formula { font-family: var(--font-mono); font-size: 15px; font-variant-numeric: tabular-nums; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; overflow-wrap: anywhere; display: grid; gap: 4px; }
+.formula .res { font-size: 22px; font-weight: 500; color: var(--accent); }
+.warn { font-size: 14px; color: var(--ink); background: var(--accent-soft); border-left: 4px solid var(--accent); padding: 8px 12px; border-radius: 0 8px 8px 0; }
+.big { font-family: var(--font-display); font-weight: 700; font-size: clamp(30px, 5vw, 42px); line-height: 1; font-variant-numeric: tabular-nums; }
+.big.acc { color: var(--accent); }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.note { font-size: 14px; color: var(--muted); max-width: 80ch; }
+.layers { display: grid; gap: 6px; }
+.lrow { display: grid; grid-template-columns: 28px minmax(90px, 1fr) repeat(3, minmax(60px, 0.8fr)) 36px; gap: 6px; align-items: center; font-size: 14px; }
+.lrow select, .lrow input { width: 100%; }
+.lrow input { font: 500 14px var(--font-mono); padding: 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+.lrow .idx { font-family: var(--font-mono); color: var(--muted); text-align: right; }
+.lrow.head { color: var(--muted); font-size: 12.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.x { border: 1px solid var(--line); background: var(--bg); color: var(--muted); border-radius: 6px; cursor: pointer; height: 32px; font-size: 16px; }
+table.rf { border-collapse: collapse; font-size: 14px; width: 100%; }
+table.rf th, table.rf td { border-bottom: 1px solid var(--line); padding: 5px 6px; text-align: right; font-variant-numeric: tabular-nums; }
+table.rf th:first-child, table.rf td:first-child { text-align: left; }
+table.rf td { font-family: var(--font-mono); }
+canvas.dog { width: 100%; max-width: 260px; aspect-ratio: 1; image-rendering: pixelated; border-radius: 6px; display: block; }
+footer { font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 14px; }
+@media (max-width: 860px) {
+  .duo { grid-template-columns: minmax(0, 1fr); }
+  .lrow { grid-template-columns: 22px minmax(80px, 1fr) repeat(3, minmax(44px, 0.7fr)) 32px; font-size: 13px; }
+}
+</style>
+
+<div class="wrap">
+  <header>
+    <div class="eyebrow"><b>Aula 2</b> · Arquiteturas Profundas e Representação de Dados · CIn.AI</div>
+    <h1>Playground de convolução</h1>
+    <p class="lede">Três experimentos para ver uma camada convolucional por dentro: o tamanho da saída, os canais e as contas, e quanto da imagem cada neurônio enxerga.</p>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="Experimentos">
+    <button class="tab" role="tab" id="tab-dimensoes" aria-controls="dimensoes" aria-selected="true"><span class="n">1</span>Dimensões</button>
+    <button class="tab" role="tab" id="tab-canais" aria-controls="canais" aria-selected="false"><span class="n">2</span>Canais e contas</button>
+    <button class="tab" role="tab" id="tab-campo" aria-controls="campo" aria-selected="false"><span class="n">3</span>Campo receptivo</button>
+  </nav>
+
+  <!-- ABA 1 · DIMENSÕES -->
+  <section class="panel" id="dimensoes" role="tabpanel" aria-labelledby="tab-dimensoes">
+    <div class="intro">
+      <h2>Padding, stride e dilatação decidem o tamanho da saída</h2>
+      <p>A janela percorre a entrada e cada posição gera um número da saída. Mude os controles e veja a fórmula se ajustar. Passe o mouse (ou toque) numa célula da saída para ver de onde ela veio.</p>
+    </div>
+    <div class="chips" id="dPresets">
+      <button class="chip" data-p="semPad">Sem padding</button>
+      <button class="chip" data-p="same">Padding "same"</button>
+      <button class="chip" data-p="stride">Stride 2</button>
+      <button class="chip" data-p="dil">Dilatada</button>
+      <button class="chip" data-p="sobra">Não fecha</button>
+      <button class="chip" data-p="pool">Max pooling 2×2</button>
+    </div>
+    <div class="card controls">
+      <div class="field"><label for="dN">Entrada (n × n) <output id="oN"></output></label><input type="range" id="dN" min="3" max="12" step="1"></div>
+      <div class="field"><label for="dK">Filtro (k × k) <output id="oK"></output></label><input type="range" id="dK" min="1" max="5" step="1"></div>
+      <div class="field"><label for="dP">Padding (p) <output id="oP"></output></label><input type="range" id="dP" min="0" max="3" step="1"></div>
+      <div class="field"><label for="dS">Stride (s) <output id="oS"></output></label><input type="range" id="dS" min="1" max="3" step="1"></div>
+      <div class="field"><label for="dD">Dilatação (d) <output id="oD"></output></label><input type="range" id="dD" min="1" max="3" step="1"></div>
+      <div class="field"><label for="dOp">Operação</label>
+        <select id="dOp"><option value="conv">Convolução (filtro de 1s: soma)</option><option value="max">Max pooling</option><option value="avg">Média (average pooling)</option></select></div>
+    </div>
+    <div class="duo">
+      <div class="card">
+        <h3 id="inTitle">Entrada com padding</h3>
+        <svg class="board" id="svgIn" role="img" aria-label="Entrada com padding e a janela do filtro"></svg>
+        <p class="cap">Células tracejadas: padding (zeros). Contorno vermelho: as posições que o filtro lê para a célula escolhida.</p>
+      </div>
+      <div class="card">
+        <h3 id="outTitle">Saída</h3>
+        <svg class="board" id="svgOut" role="img" aria-label="Saída; passe o mouse para escolher uma célula" tabindex="0"></svg>
+        <div class="formula" aria-live="polite">
+          <span>⌊(n + 2p − d(k − 1) − 1) / s⌋ + 1</span>
+          <span id="fNum"></span>
+          <span class="res" id="fRes"></span>
+        </div>
+        <p class="warn" id="dWarn" hidden></p>
+        <p class="cap" id="dCalc"></p>
+        <div class="chips"><button class="btn" id="dPlay">Deslizar a janela</button></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ABA 2 · CANAIS -->
+  <section class="panel" id="canais" role="tabpanel" aria-labelledby="tab-canais" hidden>
+    <div class="intro">
+      <h2>Cada filtro tem a profundidade da entrada; cada filtro gera um mapa</h2>
+      <p>Uma camada com Cout filtros de k × k × Cin pesos produz Cout mapas. Veja quantos pesos ela guarda e quantas contas faz por imagem.</p>
+    </div>
+    <div class="chips" id="cPresets">
+      <button class="chip" data-p="lab1">1ª camada do Lab 1</button>
+      <button class="chip" data-p="lab3">3ª camada do Lab 1</button>
+      <button class="chip" data-p="cs231n">RGB → 6 filtros 5×5</button>
+      <button class="chip" data-p="um">1×1: 64 → 32</button>
+      <button class="chip" data-p="inc3">Inception: 3×3 sobre 256</button>
+      <button class="chip" data-p="inc3b">… com gargalo 1×1</button>
+    </div>
+    <div class="card controls">
+      <div class="field"><label for="cIn">Canais de entrada (Cin) <output id="oCin"></output></label><input type="range" id="cIn" min="0" max="9" step="1"></div>
+      <div class="field"><label for="cOut">Filtros (Cout) <output id="oCout"></output></label><input type="range" id="cOut" min="0" max="9" step="1"></div>
+      <div class="field"><label for="cK">Filtro (k × k) <output id="oCk"></output></label><input type="range" id="cK" min="0" max="3" step="1"></div>
+      <div class="field"><label for="cH">Lado da saída (H = W) <output id="oCh"></output></label><input type="range" id="cH" min="0" max="7" step="1"></div>
+    </div>
+    <div class="duo">
+      <div class="card">
+        <h3>Volumes</h3>
+        <svg class="board" id="svgVol" role="img" aria-label="Volume de entrada, filtros e volume de saída"></svg>
+        <p class="cap" id="volCap"></p>
+      </div>
+      <div class="card">
+        <h3>Pesos e contas</h3>
+        <div class="stats">
+          <div><span class="cap">Pesos para aprender</span><div class="big acc" id="cW"></div><span class="mono cap" id="cWf"></span></div>
+          <div><span class="cap">Contas por imagem (multiplica-acumula)</span><div class="big" id="cM"></div><span class="mono cap" id="cMf"></span></div>
+        </div>
+        <div class="formula">
+          <span>Tensor de pesos (Cout, Cin, k, k): <b id="cShape"></b></span>
+          <span>Como uma multiplicação de matrizes (im2col):</span>
+          <span id="cMat"></span>
+        </div>
+        <p class="note" id="cNote"></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ABA 3 · CAMPO RECEPTIVO -->
+  <section class="panel" id="campo" role="tabpanel" aria-labelledby="tab-campo" hidden>
+    <div class="intro">
+      <h2>Quanto da entrada cada neurônio enxerga</h2>
+      <p>Monte uma pilha de camadas (em 1D, como uma linha da imagem). Clique num neurônio de qualquer camada: o campo receptivo acende até a entrada. A cor da entrada conta quantos caminhos ligam cada pixel ao neurônio.</p>
+    </div>
+    <div class="chips" id="rPresets">
+      <button class="chip" data-p="tres">Três 3×3</button>
+      <button class="chip" data-p="lab1">CNN do Lab 1</button>
+      <button class="chip" data-p="dil">Dilatada 1 · 2 · 4 · 8</button>
+      <button class="chip" data-p="s2">Stride 2 desde o início</button>
+      <button class="chip" data-p="setesete">Uma 7×7</button>
+    </div>
+    <div class="duo">
+      <div class="card">
+        <h3>Pilha de camadas</h3>
+        <div class="layers" id="layers"></div>
+        <div class="chips"><button class="btn ghost" id="addConv">+ convolução</button><button class="btn ghost" id="addPool">+ pooling</button></div>
+      </div>
+      <div class="card">
+        <h3>Campo receptivo</h3>
+        <div class="big acc" id="rfBig"></div>
+        <span class="cap" id="rfSub"></span>
+        <table class="rf" id="rfTable"></table>
+      </div>
+    </div>
+    <div class="card">
+      <svg class="board" id="svgRF" role="img" aria-label="Pilha de camadas em uma dimensão; clique num neurônio"></svg>
+      <p class="cap">Vermelho forte na entrada = mais caminhos até o neurônio escolhido. O centro do campo pesa mais: é a intuição do campo receptivo efetivo.</p>
+    </div>
+    <div class="card" id="dogCard">
+      <h3>No cachorro (32 × 32)</h3>
+      <div class="duo">
+        <canvas class="dog" id="dogCv" width="320" height="320" aria-label="Cachorro do CIFAR-10 com o campo receptivo desenhado"></canvas>
+        <p class="note" id="dogNote"></p>
+      </div>
+    </div>
+  </section>
+
+  <footer>Especialização em Deep Learning · CIn.AI · Centro de Informática, UFPE · Demo da aula 2 · Arquiteturas Profundas e Representação de Dados</footer>
+</div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const f0 = new Intl.NumberFormat('pt-BR');
+  const f1 = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const words = (n) => n >= 1e9 ? f1.format(n / 1e9) + ' bi' : n >= 1e6 ? f1.format(n / 1e6) + ' mi' : n >= 1e4 ? f1.format(n / 1e3) + ' mil' : f0.format(n);
+  const NS = 'http://www.w3.org/2000/svg';
+  const el = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
+  let T = {};
+  function tokens() { const cs = getComputedStyle(document.documentElement); ['ink', 'muted', 'line', 'accent', 'accent-soft', 'cell', 'pad', 'c1', 'c2', 'c3', 'c4', 'surface', 'bg'].forEach(k => T[k] = cs.getPropertyValue('--' + k).trim()); }
+  function setPressed(group, key) { document.querySelectorAll('#' + group + ' .chip').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.p === key))); }
+
+  // ================= ABA 1 · DIMENSÕES =================
+  const D = { sel: [0, 0], timer: null };
+  const DPRE = { semPad: [5, 3, 0, 1, 1, 'conv'], same: [5, 3, 1, 1, 1, 'conv'], stride: [7, 3, 1, 2, 1, 'conv'], dil: [7, 3, 0, 1, 2, 'conv'], sobra: [6, 3, 0, 2, 1, 'conv'], pool: [6, 2, 0, 2, 1, 'max'] };
+  const VALS = (() => { let s = 11; const r = () => (s = (s * 1103515245 + 12345) % 2147483648) / 2147483648; return Array.from({ length: 144 }, () => Math.floor(r() * 10)); })();
+  const dv = () => ({ n: +$('dN').value, k: +$('dK').value, p: +$('dP').value, s: +$('dS').value, d: +$('dD').value, op: $('dOp').value });
+  function dApply(key) { const [n, k, p, s, d, op] = DPRE[key]; $('dN').value = n; $('dK').value = k; $('dP').value = p; $('dS').value = s; $('dD').value = d; $('dOp').value = op; D.sel = [0, 0]; renderDim(); }
+  const outSize = (n, k, p, s, d) => Math.floor((n + 2 * p - d * (k - 1) - 1) / s) + 1;
+  function inVal(n, p, i, j) { const a = i - p, b = j - p; return (a < 0 || b < 0 || a >= n || b >= n) ? 0 : VALS[a * 12 + b]; }
+  function renderDim() {
+    const { n, k, p, s, d, op } = dv();
+    $('oN').textContent = `${n}`; $('oK').textContent = `${k}`; $('oP').textContent = `${p}`; $('oS').textContent = `${s}`; $('oD').textContent = `${d}`;
+    const key = Object.keys(DPRE).find(q => { const v = DPRE[q]; return v[0] === n && v[1] === k && v[2] === p && v[3] === s && v[4] === d && v[5] === op; }); setPressed('dPresets', key);
+    const P = n + 2 * p, span = d * (k - 1) + 1, m = outSize(n, k, p, s, d);
+    $('inTitle').textContent = p ? `Entrada ${n}×${n} com padding ${p} (${P}×${P})` : `Entrada ${n}×${n}`;
+    $('fNum').textContent = `⌊(${n} + 2·${p} − ${d}·(${k} − 1) − 1) / ${s}⌋ + 1 = ⌊${n + 2 * p - d * (k - 1) - 1} / ${s}⌋ + 1`;
+    if (m < 1) { $('fRes').textContent = 'o filtro não cabe na entrada'; $('outTitle').textContent = 'Saída vazia'; drawGrid($('svgIn'), P, () => ({ text: '' }), null); $('svgOut').innerHTML = ''; $('dWarn').hidden = true; $('dCalc').textContent = ''; return; }
+    $('fRes').textContent = `= ${m}  →  saída ${m}×${m}`;
+    $('outTitle').textContent = `Saída ${m}×${m}`;
+    const resto = (P - span) % s;
+    $('dWarn').hidden = resto === 0;
+    if (resto) $('dWarn').textContent = `A conta não fecha: sobram ${resto} linha(s) e coluna(s) no fim da entrada que nenhuma janela lê. O ⌊ ⌋ descarta a sobra.`;
+    D.sel = [Math.min(D.sel[0], m - 1), Math.min(D.sel[1], m - 1)];
+    const [oi, oj] = D.sel, r0 = oi * s, c0 = oj * s;
+    const taps = new Set(); const vals = [];
+    for (let a = 0; a < k; a++) for (let b = 0; b < k; b++) { const i = r0 + a * d, j = c0 + b * d; taps.add(i * P + j); vals.push(inVal(n, p, i, j)); }
+    const outVal = (i, j) => { const v = []; for (let a = 0; a < k; a++) for (let b = 0; b < k; b++) v.push(inVal(n, p, i * s + a * d, j * s + b * d)); return op === 'max' ? Math.max(...v) : op === 'avg' ? v.reduce((x, y) => x + y, 0) / v.length : v.reduce((x, y) => x + y, 0); };
+    drawGrid($('svgIn'), P, (i, j) => {
+      const pad = i < p || j < p || i >= P - p || j >= P - p;
+      const inWin = i >= r0 && i < r0 + span && j >= c0 && j < c0 + span;
+      return { pad, text: pad ? '0' : String(inVal(n, p, i, j)), tap: taps.has(i * P + j), win: inWin };
+    }, null);
+    drawGrid($('svgOut'), m, (i, j) => ({ text: fmt(outVal(i, j)), sel: i === oi && j === oj, out: true }), (i, j) => { stopD(); D.sel = [i, j]; renderDim(); });
+    const nome = op === 'max' ? 'máximo' : op === 'avg' ? 'média' : 'soma';
+    $('dCalc').textContent = `Célula (${oi + 1}, ${oj + 1}) da saída = ${nome} de ${k * k} valores: ${vals.join(', ')} → ${fmt(outVal(oi, oj))}. A janela cobre ${span}×${span} pixels${d > 1 ? ` com ${k}×${k} pesos (dilatação ${d})` : ''}.`;
+  }
+  const fmt = (v) => Number.isInteger(v) ? String(v) : f1.format(v);
+  function drawGrid(svg, N, cellOf, onPick) {
+    const W = 360, cs = W / Math.max(N, 4), H = cs * N, w = cs * N;
+    svg.setAttribute('viewBox', `0 0 ${Math.max(w, 1)} ${Math.max(H, 1)}`); svg.innerHTML = '';
+    const fs = Math.max(9, Math.min(16, cs * 0.42));
+    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+      const c = cellOf(i, j); const x = j * cs, y = i * cs;
+      const r = el('rect', { x: x + 1, y: y + 1, width: cs - 2, height: cs - 2, rx: 3, fill: c.pad ? T.pad : (c.win ? T['accent-soft'] : (c.sel ? T.accent : T.cell)), stroke: c.tap ? T.accent : T.line, 'stroke-width': c.tap ? 2.6 : 1, 'stroke-dasharray': c.pad && !c.tap ? '4 3' : '' }, svg);
+      const t = el('text', { x: x + cs / 2, y: y + cs / 2 + fs * 0.35, 'text-anchor': 'middle', 'font-size': fs, fill: c.sel ? T.surface : (c.pad ? T.muted : T.ink) }, svg); t.textContent = c.text;
+      if (onPick) { r.style.cursor = 'pointer'; const pick = () => onPick(i, j); r.addEventListener('pointerenter', pick); r.addEventListener('pointerdown', pick); t.style.pointerEvents = 'none'; }
+    }
+  }
+  function stopD() { if (D.timer) { clearInterval(D.timer); D.timer = null; $('dPlay').textContent = 'Deslizar a janela'; } }
+  $('dPlay').addEventListener('click', () => {
+    if (D.timer) { stopD(); return; }
+    const { n, k, p, s, d } = dv(); const m = outSize(n, k, p, s, d); if (m < 1) return;
+    let t = D.sel[0] * m + D.sel[1]; $('dPlay').textContent = 'Pausar';
+    D.timer = setInterval(() => { t = (t + 1) % (m * m); D.sel = [Math.floor(t / m), t % m]; renderDim(); }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 900 : 550);
+  });
+  ['dN', 'dK', 'dP', 'dS', 'dD', 'dOp'].forEach(id => $(id).addEventListener('input', () => { stopD(); renderDim(); }));
+  $('dPresets').addEventListener('click', (e) => { const b = e.target.closest('.chip'); if (b) { stopD(); dApply(b.dataset.p); } });
+  $('svgOut').addEventListener('keydown', (e) => {
+    const mv = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[e.key]; if (!mv) return; e.preventDefault();
+    const { n, k, p, s, d } = dv(); const m = outSize(n, k, p, s, d); stopD();
+    D.sel = [Math.max(0, Math.min(m - 1, D.sel[0] + mv[0])), Math.max(0, Math.min(m - 1, D.sel[1] + mv[1]))]; renderDim();
+  });
+
+  // ================= ABA 2 · CANAIS =================
+  const CH = [1, 3, 6, 16, 32, 64, 128, 192, 256, 512], KS = [1, 3, 5, 7], HS = [4, 8, 14, 28, 32, 56, 112, 224];
+  const CPRE = { lab1: [1, 4, 1, 4], lab3: [5, 6, 1, 1], cs231n: [1, 2, 2, 3], um: [5, 4, 0, 5], inc3: [8, 7, 1, 3], inc3b: [5, 7, 1, 3] };
+  function cApply(key) { const [a, b, c, d] = CPRE[key]; $('cIn').value = a; $('cOut').value = b; $('cK').value = c; $('cH').value = d; renderCh(); }
+  function slab(svg, x, y, w, h, dep, n, color, label) {
+    const show = Math.min(n, 5), gap = Math.min(10, dep / Math.max(show, 1));
+    for (let t = show - 1; t >= 0; t--) {
+      const ox = x + t * gap, oy = y - t * gap * 0.7;
+      el('rect', { x: ox, y: oy, width: w, height: h, rx: 3, fill: color, 'fill-opacity': 0.22 + 0.5 * (1 - t / Math.max(show, 1)), stroke: color, 'stroke-width': 1.4 }, svg);
+    }
+    if (n > 5) { const t = el('text', { x: x + show * gap + w + 4, y: y - show * gap * 0.7 + 12, 'font-size': 13, fill: T.muted }, svg); t.textContent = '…'; }
+    if (label) { const t = el('text', { x: x + w / 2 + (show - 1) * gap / 2, y: y + h + 18, 'text-anchor': 'middle', 'font-size': 12.5, fill: T.ink }, svg); t.textContent = label; }
+  }
+  function renderCh() {
+    const cin = CH[+$('cIn').value], cout = CH[+$('cOut').value], k = KS[+$('cK').value], H = HS[+$('cH').value];
+    $('oCin').textContent = cin; $('oCout').textContent = cout; $('oCk').textContent = `${k}×${k}`; $('oCh').textContent = `${H}`;
+    const key = Object.keys(CPRE).find(q => CPRE[q].every((v, i) => v === +$(['cIn', 'cOut', 'cK', 'cH'][i]).value)); setPressed('cPresets', key);
+    const W = cout * cin * k * k + cout, M = H * H * cout * cin * k * k;
+    $('cW').textContent = f0.format(W); $('cWf').textContent = `${cout} · (${cin}·${k}·${k} + 1)`;
+    $('cM').textContent = words(M); $('cMf').textContent = `${H}·${H}·${cout}·${cin}·${k}·${k} = ${f0.format(M)}`;
+    $('cShape').textContent = `(${cout}, ${cin}, ${k}, ${k})`;
+    $('cMat').textContent = `pesos ${cout} × ${f0.format(cin * k * k)}  ·  colunas ${f0.format(cin * k * k)} × ${f0.format(H * H)}  =  saída ${cout} × ${f0.format(H * H)}`;
+    $('cNote').textContent = k === 1
+      ? `Com k = 1, cada filtro olha um pixel só, mas com todos os ${cin} canais: é um pequeno MLP aplicado em cada posição. Serve para misturar ou reduzir canais (${cin} → ${cout}) sem olhar vizinhos.`
+      : `Cada um dos ${cout} filtros tem ${k}×${k}×${cin} = ${f0.format(k * k * cin)} pesos e percorre as ${f0.format(H * H)} posições da saída. Os pesos são reaproveitados em todas as posições: poucos parâmetros, muitas contas.`;
+    // desenho
+    const svg = $('svgVol'); svg.innerHTML = ''; svg.setAttribute('viewBox', '0 0 560 250');
+    const side = (n) => 40 + 70 * Math.log2(1 + n / 32) / Math.log2(8);
+    const hs = side(H), ks = Math.max(14, Math.min(hs * 0.6, 12 + 7 * k));
+    slab(svg, 20, 110 - hs / 2 + 40, hs, hs, 46, cin, T.c1, `entrada ${H}×${H}×${cin}`);
+    el('text', { x: 205, y: 70, 'text-anchor': 'middle', 'font-size': 13, fill: T.muted }, svg).textContent = '∗';
+    for (let f = 0; f < Math.min(cout, 4); f++) slab(svg, 180 + f * 6, 60 + f * 34, ks, ks, 24, cin, [T.accent, T.c2, T.c3, T.c4][f], null);
+    el('text', { x: 230, y: 228, 'text-anchor': 'middle', 'font-size': 12.5, fill: T.ink }, svg).textContent = `${cout} filtro${cout > 1 ? 's' : ''} ${k}×${k}×${cin}`;
+    el('line', { x1: 300, y1: 125, x2: 345, y2: 125, stroke: T.muted, 'stroke-width': 1.6, 'marker-end': 'url(#arw)' }, svg);
+    const defs = el('defs', {}, svg); const mk = el('marker', { id: 'arw', viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto' }, defs); el('path', { d: 'M0,0 L10,5 L0,10 z', fill: T.muted }, mk);
+    slab(svg, 365, 110 - hs / 2 + 40, hs, hs, 46, cout, T.accent, `saída ${H}×${H}×${cout}`);
+    $('volCap').textContent = `A profundidade de cada filtro é sempre igual à da entrada (${cin}). O número de filtros (${cout}) vira a profundidade da saída. Lado da saída fixado em ${H} (padding "same", stride 1).`;
+  }
+  ['cIn', 'cOut', 'cK', 'cH'].forEach(id => $(id).addEventListener('input', renderCh));
+  $('cPresets').addEventListener('click', (e) => { const b = e.target.closest('.chip'); if (b) cApply(b.dataset.p); });
+
+  // ================= ABA 3 · CAMPO RECEPTIVO =================
+  const R = { layers: [], sel: null };
+  const RPRE = {
+    tres: [['conv', 3, 1, 1], ['conv', 3, 1, 1], ['conv', 3, 1, 1]],
+    lab1: [['conv', 3, 1, 1], ['pool', 2, 2, 1], ['conv', 3, 1, 1], ['pool', 2, 2, 1], ['conv', 3, 1, 1], ['pool', 2, 2, 1]],
+    dil: [['conv', 3, 1, 1], ['conv', 3, 1, 2], ['conv', 3, 1, 4], ['conv', 3, 1, 8]],
+    s2: [['conv', 3, 2, 1], ['conv', 3, 2, 1], ['conv', 3, 2, 1]],
+    setesete: [['conv', 7, 1, 1]]
+  };
+  let rKey = 'lab1';
+  function rApply(key) { rKey = key; R.layers = RPRE[key].map(l => l.slice()); R.sel = key === 'lab1' ? [5, 1] : null; renderLayers(); renderRF(); }
+  function renderLayers() {
+    const box = $('layers'); box.innerHTML = '';
+    const head = document.createElement('div'); head.className = 'lrow head'; head.innerHTML = '<span></span><span>camada</span><span>k</span><span>stride</span><span>dilat.</span><span></span>'; box.appendChild(head);
+    R.layers.forEach((L, i) => {
+      const row = document.createElement('div'); row.className = 'lrow';
+      row.innerHTML = `<span class="idx">${i + 1}</span><select aria-label="Tipo da camada ${i + 1}"><option value="conv">convolução</option><option value="pool">pooling</option></select>
+        <input type="number" min="1" max="7" aria-label="k da camada ${i + 1}"><input type="number" min="1" max="4" aria-label="stride da camada ${i + 1}"><input type="number" min="1" max="8" aria-label="dilatação da camada ${i + 1}"><button class="x" aria-label="Remover camada ${i + 1}">×</button>`;
+      const [sel, ik, is, id] = [row.children[1], row.children[2], row.children[3], row.children[4]];
+      sel.value = L[0]; ik.value = L[1]; is.value = L[2]; id.value = L[3];
+      const upd = () => { L[0] = sel.value; L[1] = clamp(+ik.value, 1, 7); L[2] = clamp(+is.value, 1, 4); L[3] = clamp(+id.value, 1, 8); rKey = null; R.sel = null; renderRF(); };
+      [sel, ik, is, id].forEach(x => x.addEventListener('change', upd));
+      row.children[5].addEventListener('click', () => { R.layers.splice(i, 1); rKey = null; R.sel = null; renderLayers(); renderRF(); });
+      box.appendChild(row);
+    });
+  }
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, isNaN(v) ? a : v));
+  $('addConv').addEventListener('click', () => { if (R.layers.length < 7) { R.layers.push(['conv', 3, 1, 1]); rKey = null; R.sel = null; renderLayers(); renderRF(); } });
+  $('addPool').addEventListener('click', () => { if (R.layers.length < 7) { R.layers.push(['pool', 2, 2, 1]); rKey = null; R.sel = null; renderLayers(); renderRF(); } });
+  $('rPresets').addEventListener('click', (e) => { const b = e.target.closest('.chip'); if (b) rApply(b.dataset.p); });
+  function rfStats(layers) { let r = 1, j = 1; const rows = []; layers.forEach(([t, k, s, d]) => { r += (k - 1) * d * j; j *= s; rows.push([t, k, s, d, r, j]); }); return { r, j, rows }; }
+  function renderRF() {
+    setPressed('rPresets', rKey);
+    const Ls = R.layers, st = rfStats(Ls);
+    $('rfBig').textContent = Ls.length ? `${st.r} pixels` : '1 pixel';
+    $('rfSub').textContent = Ls.length ? `Um neurônio da última camada vê ${st.r} pixels da entrada (em cada direção). Salto entre neurônios vizinhos: ${st.j} pixel${st.j > 1 ? 's' : ''}.` : 'Adicione camadas.';
+    const tb = $('rfTable'); tb.innerHTML = '<tr><th>camada</th><th>k</th><th>s</th><th>d</th><th>campo</th><th>salto</th></tr>' + st.rows.map(([t, k, s, d, r, j], i) => `<tr><td>${i + 1} · ${t === 'conv' ? 'conv' : 'pool'}</td><td>${k}</td><td>${s}</td><td>${d}</td><td>${r}</td><td>${j}</td></tr>`).join('');
+    // diagrama 1D
+    const svg = $('svgRF'); svg.innerHTML = '';
+    if (!Ls.length) { svg.setAttribute('viewBox', '0 0 10 10'); drawDog(1); return; }
+    const top = Ls.length > 4 || st.r > 30 ? 3 : 5;
+    const sizes = [top]; for (let l = Ls.length - 1; l >= 0; l--) { const [t, k, s, d] = Ls[l]; sizes.unshift((sizes[0] - 1) * s + d * (k - 1) + 1); }
+    const pos = [Array.from({ length: sizes[0] }, (_, i) => i)];
+    Ls.forEach(([t, k, s, d], l) => { const prev = pos[l]; pos.push(Array.from({ length: sizes[l + 1] }, (_, i) => { let a = 0; for (let q = 0; q < k; q++) a += prev[i * s + q * d]; return a / k; })); });
+    const nIn = sizes[0], Wd = 960, left = 96, sp = (Wd - left - 16) / Math.max(nIn - 1, 1), rowH = 46, Hd = rowH * (Ls.length + 1) + 44;
+    svg.setAttribute('viewBox', `0 0 ${Wd} ${Hd}`);
+    const Y = (l) => Hd - 38 - l * rowH, X = (v) => left + v * sp;
+    if (!R.sel || R.sel[0] > Ls.length || R.sel[1] >= sizes[R.sel[0]]) R.sel = [Ls.length, Math.floor(sizes[Ls.length] / 2)];
+    const [sl, si] = R.sel;
+    const act = Array.from({ length: Ls.length + 1 }, () => new Map()); act[sl].set(si, 1);
+    const edges = [];
+    for (let l = sl; l > 0; l--) { const [t, k, s, d] = Ls[l - 1]; act[l].forEach((c, i) => { for (let q = 0; q < k; q++) { const a = i * s + q * d; act[l - 1].set(a, (act[l - 1].get(a) || 0) + c); edges.push([l, i, a]); } }); }
+    edges.forEach(([l, i, a]) => el('line', { x1: X(pos[l][i]), y1: Y(l) + 7, x2: X(pos[l - 1][a]), y2: Y(l - 1) - 7, stroke: T.accent, 'stroke-opacity': 0.35, 'stroke-width': 1.1 }, svg));
+    const maxc = Math.max(...act[0].values());
+    const rad = Math.max(3, Math.min(8, sp * 0.38));
+    for (let l = 0; l <= Ls.length; l++) {
+      const name = l === 0 ? 'entrada' : `${Ls[l - 1][0] === 'conv' ? 'conv' : 'pool'} ${Ls[l - 1][1]}${Ls[l - 1][2] > 1 ? ' s' + Ls[l - 1][2] : ''}${Ls[l - 1][3] > 1 ? ' d' + Ls[l - 1][3] : ''}`;
+      el('text', { x: left - 14, y: Y(l) + 4, 'text-anchor': 'end', 'font-size': 13, fill: l ? T.ink : T.muted }, svg).textContent = name;
+      pos[l].forEach((x, i) => {
+        const on = act[l].has(i); let fill = T.cell, op = 1;
+        if (on && l === sl && i === si) fill = T.accent;
+        else if (on && l === 0) { fill = T.accent; op = 0.2 + 0.8 * act[0].get(i) / maxc; }
+        else if (on) { fill = T.accent; op = 0.3; }
+        const c = el('circle', { cx: X(x), cy: Y(l), r: rad, fill, 'fill-opacity': op, stroke: on ? T.accent : T.line, 'stroke-width': 1.3 }, svg);
+        c.style.cursor = 'pointer'; c.addEventListener('click', () => { R.sel = [l, i]; renderRF(); });
+      });
+    }
+    const span = [...act[0].keys()].sort((a, b) => a - b), rr = span[span.length - 1] - span[0] + 1;
+    el('text', { x: X((pos[0][span[0]] + pos[0][span[span.length - 1]]) / 2), y: Hd - 4, 'text-anchor': 'middle', 'font-size': 13, fill: T.accent, 'font-weight': 600 }, svg).textContent = `campo do neurônio escolhido: ${rr} pixel${rr > 1 ? 's' : ''}`;
+    drawDog(rr);
+  }
+  // cachorro
+  const dogImg = new Image(); dogImg.src = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAAgACADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDFsdFZitxdziKDdjH8T/T/ABrv/CKR6hcSNFGn9n2wyoCgAn0P978a47WpGi1pdwKxjC7D0XB5Fdf4U8N3EukWKrqk8QSQmWKPAR/QHjNcsHKpNN7HdUjGnTt1ZxHxCtbWC+lsPJga1dg6gDDLnpzXm1vdT+GvEdlqNvNIPKkDqythsdwfw4r2/wCJ/hSyW1m1G3kIvYoeUByXAORgV4Dq8yz3e1M4TIznqTXTTvGXkYyalT8z6iuPBX/CR2SX32lYt8rMAycmPOBz69/xrekVdIgzA6KEAAVsYwB61WttfRNDjW3jaQrGGjUcb0xwa8m8f+O9TsfLjeNIHmBKxE5cD1x0FSnFyvHchxqcqT2Ru6lbXXiLxfBMsoGDnylfIOOpIqmvwc0O4GoyTy3ImZyYijACI46Y781wmg/FFtHgZV0wG5YkvdCTLuT0ByOnsK7vQPitpT+GLy5vmEd8jFvs+cs/oRxWkU0TNtrQ/9k='; dogImg.onload = () => { if (!$('campo').hidden) renderRF(); };
+  function drawDog(r) {
+    const cv = $('dogCv'), x = cv.getContext('2d'); x.imageSmoothingEnabled = false; x.clearRect(0, 0, 320, 320);
+    if (dogImg.complete) x.drawImage(dogImg, 0, 0, 320, 320);
+    const rr = Math.min(r, 32), px = 10 * rr, o = (320 - px) / 2;
+    x.lineWidth = 4; x.strokeStyle = T.accent; x.strokeRect(o, o, px, px);
+    $('dogNote').textContent = r >= 32
+      ? `O campo (${r} pixels) é maior que a imagem: com padding, o neurônio do centro vê o cachorro inteiro.`
+      : `O neurônio escolhido vê ${r}×${r} dos 32×32 pixels (quadrado vermelho, centrado). ${rKey === 'lab1' ? 'Na CNN do Lab 1, o neurônio da última convolução (conv 3) vê 18×18 e o do último pooling, 22×22: nenhum vê o cachorro inteiro. Só o global average pooling do fim junta todas as posições. E o campo efetivo é ainda menor, concentrado no centro.' : ''}`;
+  }
+
+  // ================= abas =================
+  const TABS = ['dimensoes', 'canais', 'campo'];
+  function show(name) {
+    if (!TABS.includes(name)) name = 'dimensoes';
+    TABS.forEach(t => { $(t).hidden = t !== name; $('tab-' + t).setAttribute('aria-selected', String(t === name)); });
+    if (name !== 'dimensoes') stopD();
+    renderAll();
+  }
+  function renderAll() { if (!$('dimensoes').hidden) renderDim(); if (!$('canais').hidden) renderCh(); if (!$('campo').hidden) renderRF(); }
+  document.querySelector('.tabs').addEventListener('click', (e) => { const b = e.target.closest('.tab'); if (!b) return; const n = b.getAttribute('aria-controls'); if (location.hash !== '#' + n) location.hash = n; else show(n); });
+  window.addEventListener('hashchange', () => show(location.hash.slice(1)));
+  const retheme = () => { tokens(); renderAll(); };
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', retheme);
+  new MutationObserver(retheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  tokens(); dApply('semPad'); cApply('lab1'); rApply('lab1');
+  show(location.hash.slice(1) || 'dimensoes');
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(renderAll);
+})();
+</script>
+
+</body>
+</html>
